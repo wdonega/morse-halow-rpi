@@ -30,7 +30,7 @@ jobs:
           # Stable name for https://github.com/<repo>/releases/latest/download/morse-halow-rpi_arm64.deb
           cp dist/morse-halow-rpi_*_arm64.deb dist/morse-halow-rpi_arm64.deb
       - name: Package info
-        run: dpkg-deb --info dist/*.deb && dpkg-deb --contents dist/*.deb | awk '{print $6}' | head -60
+        run: dpkg-deb --info dist/morse-halow-rpi_*_arm64.deb && dpkg-deb --contents dist/morse-halow-rpi_*_arm64.deb | awk '{print $6}' | head -60
       - uses: actions/upload-artifact@v4
         with:
           name: deb
