@@ -6,11 +6,20 @@ builds of `hostapd` / `wpa_supplicant`, and `halow-setup` turns the Pi into an a
 
 ```sh
 sudo apt install ./morse-halow-rpi_*_arm64.deb linux-headers-$(uname -r)
-sudo halow-setup board hc01p        # or: wm6108
 sudo reboot
-sudo halow-setup ap                 # on one Pi; prints the command for the other
-sudo halow-setup sta --password ... # on the other Pi
 ```
+
+The install asks for the board, the role (access point or station), the network name and password.
+To install with no questions (scripts, many Pis), answer them first with a preseed file:
+
+```sh
+sudo debconf-set-selections sta.preseed     # see examples/ap.preseed and examples/sta.preseed
+sudo DEBIAN_FRONTEND=noninteractive apt install -y ./morse-halow-rpi_*_arm64.deb linux-headers-$(uname -r)
+sudo reboot
+```
+
+After the reboot the Pi is on the HaLow network. Change anything later with `sudo dpkg-reconfigure morse-halow-rpi`
+or `halow-setup`.
 
 ## Hardware
 
@@ -24,6 +33,8 @@ sudo halow-setup sta --password ... # on the other Pi
 Link between the two: US channel 38 (921 MHz, 2 MHz wide), WPA3-SAE, with antennas on both boards.
 0% ping loss (about 35 ms average), about 3.5 Mbit/s iperf3 each way, signal about -35 dBm at short range.
 
+Install paths tested on both Pis: interactive install (debconf questions), unattended install from a
+preseed file, upgrade with no questions, and both Pis rebooting at the same time.
 Package lifecycle tested on both Pis: fresh install on a clean system, `apt purge` (removes the
 `config.txt` block, DKMS module, firmware and `/etc/halow`), upgrade with the link up, and reboots
 (the AP comes back and the station reconnects without help).
@@ -61,6 +72,22 @@ Not yet tested, but expected to work: the Heltec board on a Pi 4/400, and the Se
 The pin map published for the WM1302 HAT (reset 17 / IRQ 5) did not match the Seeed HAT tested here;
 these pins were measured on the hardware.
 
+## Unattended install (preseed)
+
+| Question | Values |
+|---|---|
+| `morse-halow-rpi/board` | `hc01p`, `wm6108`, `other` (then `morse-halow-rpi/bcf` = BCF file), `none` |
+| `morse-halow-rpi/country` | country code present in the BCF, default `US` |
+| `morse-halow-rpi/role` | `ap`, `sta`, `none` |
+| `morse-halow-rpi/ssid` | network name, default `halow` |
+| `morse-halow-rpi/password` | WPA3-SAE password, 8+ characters; empty on an AP = generate one |
+| `morse-halow-rpi/address` | IPv4 CIDR; empty = `10.42.0.1/24` (AP) or `10.42.0.2/24` (station) |
+
+The board cannot be detected: the tested modules leave the board type in OTP unset and the HATs have no
+ID EEPROM. Questions are asked only on a fresh install or `dpkg-reconfigure`; upgrades keep the current
+setup. The password is not kept in the debconf database, only in `/etc/halow` (mode 600);
+`sudo halow-setup password` prints it.
+
 ## Usage
 
 | Command | What it does |
@@ -68,8 +95,9 @@ these pins were measured on the hardware.
 | `halow-setup board hc01p [COUNTRY]` | Heltec HT-HC01P; downloads its BCF from Heltec (checksum pinned) |
 | `halow-setup board wm6108 [COUNTRY]` | Seeed Wio-WM6108 / Quectel FGH100M-H |
 | `halow-setup board FILE.bin [COUNTRY]` | any other BCF |
-| `halow-setup ap [--ssid S] [--password P] [--address CIDR]` | access point, default `halow`, `10.42.0.1/24`, random password |
-| `halow-setup sta --password P [--ssid S] [--address CIDR]` | station, default `10.42.0.2/24` |
+| `halow-setup ap [--ssid S] [--password P] [--address CIDR]` | access point, default `halow`, `10.42.0.1/24`; keeps the current password, or generates one |
+| `halow-setup sta [--password P] [--ssid S] [--address CIDR]` | station, default `10.42.0.2/24`; keeps the current password |
+| `halow-setup password` | print the network password |
 | `halow-setup off` / `status` | stop the service / show board, role, link |
 | `halow-check` | driver, overlay, dmesg and interface diagnostics |
 

@@ -85,7 +85,8 @@ for s in postinst prerm postrm; do
 	sed "s/@DRIVER_VERSION@/$DRIVER_VERSION/" "$ROOT/debian/$s" > "$PKG/DEBIAN/$s"
 	chmod 755 "$PKG/DEBIAN/$s"
 done
-install -m644 "$ROOT/debian/conffiles" "$PKG/DEBIAN/"
+install -m644 "$ROOT/debian/conffiles" "$ROOT/debian/templates" "$PKG/DEBIAN/"
+install -m755 "$ROOT/debian/config" "$PKG/DEBIAN/"
 mkdir -p "$WORK/debian"; printf 'Source: %s\nPackage: %s\nArchitecture: any\n' $NAME $NAME > "$WORK/debian/control"
 SHLIBS=$(cd "$WORK" && dpkg-shlibdeps -O "$PKG"/usr/sbin/*_s1g "$PKG/usr/sbin/morse_cli" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')
 sed -e "s/@VERSION@/$VERSION/" -e "s/@ARCH@/$ARCH/" -e "s/@SHLIBS@/$SHLIBS/" \

@@ -5,7 +5,7 @@ Section: kernel
 Priority: optional
 Maintainer: William Donega <29786432+wdonega@users.noreply.github.com>
 Homepage: https://github.com/wdonega/morse-halow-rpi
-Depends: dkms, iproute2, curl, @SHLIBS@
+Depends: dkms, iproute2, curl, debconf (>= 0.5) | debconf-2.0, @SHLIBS@
 Description: Wi-Fi HaLow (Morse Micro MM6108 over SPI) for Raspberry Pi OS
  Patched Morse Micro morse_driver built with DKMS, MM6108 firmware and
  board configuration files, a device tree overlay for SPI0, the Morse

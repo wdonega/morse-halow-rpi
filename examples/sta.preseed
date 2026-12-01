@@ -1,0 +1,10 @@
+# Station. Same ssid and password as the access point. One space between fields. Install with:
+#   sudo debconf-set-selections sta.preseed
+#   sudo apt install ./morse-halow-rpi_*_arm64.deb linux-headers-$(uname -r)
+#   sudo reboot
+morse-halow-rpi morse-halow-rpi/board select wm6108
+morse-halow-rpi morse-halow-rpi/country string US
+morse-halow-rpi morse-halow-rpi/role select sta
+morse-halow-rpi morse-halow-rpi/ssid string halow
+morse-halow-rpi morse-halow-rpi/password password CHANGE-ME-at-least-8-chars
+morse-halow-rpi morse-halow-rpi/address string 10.42.0.2/24

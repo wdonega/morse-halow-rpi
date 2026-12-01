@@ -1,0 +1,39 @@
+#!/bin/sh
+set -e
+. /usr/share/debconf/confmodule
+Q=morse-halow-rpi
+
+# Ask only on a fresh install or dpkg-reconfigure; upgrades keep the current setup.
+if [ "$1" = configure ] && [ -n "${2:-}" ]; then exit 0; fi
+
+# Start from the current setup when reconfiguring.
+CONF=/etc/halow/halow.conf
+if [ -f "$CONF" ]; then
+	val() { sed -n "s/^$1=//p" "$CONF" | tail -1; }
+	b=$(val BOARD); case "$b" in hc01p|wm6108) db_set $Q/board "$b" ;; ?*) db_set $Q/board other; db_set $Q/bcf "$b" ;; esac
+	r=$(val ROLE); case "$r" in ap|sta|none) db_set $Q/role "$r" ;; esac
+	c=$(val COUNTRY); [ -z "$c" ] || db_set $Q/country "$c"
+	a=$(val ADDRESS); [ -z "$a" ] || db_set $Q/address "$a"
+	s=$(sed -n 's/^ssid=//p; s/^[[:space:]]*ssid="\(.*\)"$/\1/p' /etc/halow/hostapd.conf /etc/halow/wpa_supplicant.conf 2>/dev/null | head -1)
+	[ -z "$s" ] || db_set $Q/ssid "$s"
+fi
+
+db_input high $Q/board || true
+db_go || true
+db_get $Q/board
+if [ "$RET" != none ]; then
+	[ "$RET" != other ] || db_input high $Q/bcf || true
+	db_input medium $Q/country || true
+	db_go || true
+fi
+
+db_input high $Q/role || true
+db_go || true
+db_get $Q/role
+if [ "$RET" != none ]; then
+	db_input high $Q/ssid || true
+	db_input high $Q/password || true
+	db_input medium $Q/address || true
+	db_go || true
+fi
+exit 0

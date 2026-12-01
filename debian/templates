@@ -1,0 +1,44 @@
+Template: morse-halow-rpi/board
+Type: select
+Choices: none, hc01p, wm6108, other
+Default: none
+Description: HaLow board on this Pi:
+ hc01p = Heltec HT-HC01P V2 (its BCF is downloaded from Heltec).
+ wm6108 = Seeed Wio-WM6108 / Quectel FGH100M-H.
+ other = another MM6108 board; you give its BCF file next.
+ none = configure later with "halow-setup board".
+
+Template: morse-halow-rpi/bcf
+Type: string
+Description: BCF file for the board:
+ A file name in /usr/lib/firmware/morse, or a full path to a .bin file to copy there.
+
+Template: morse-halow-rpi/country
+Type: string
+Default: US
+Description: Country code (it must exist in the board's BCF):
+
+Template: morse-halow-rpi/role
+Type: select
+Choices: none, ap, sta
+Default: none
+Description: Role of this Pi on the HaLow network:
+ ap = access point. sta = station that joins an access point.
+ none = configure later with "halow-setup ap" or "halow-setup sta".
+
+Template: morse-halow-rpi/ssid
+Type: string
+Default: halow
+Description: HaLow network name (SSID):
+
+Template: morse-halow-rpi/password
+Type: password
+Description: HaLow network password (WPA3-SAE, at least 8 characters):
+ For an access point, leave it empty to generate one. It is shown at the end
+ of the install and later by "sudo halow-setup password".
+
+Template: morse-halow-rpi/address
+Type: string
+Default:
+Description: IPv4 address of this Pi on the HaLow network (CIDR):
+ Leave empty for 10.42.0.1/24 on an access point or 10.42.0.2/24 on a station.

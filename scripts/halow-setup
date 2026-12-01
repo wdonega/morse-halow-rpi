@@ -21,7 +21,9 @@ Usage:
         random password printed at the end).
   halow-setup sta --password PASS [--ssid SSID] [--address CIDR]
         Run as station (default address 10.42.0.2/24).
+  halow-setup password Print the network password.
   halow-setup off      Stop and disable the AP/STA service.
+  Without --password, ap and sta keep the password already configured.
   halow-setup status   Show board, role and link state.
 USAGE
 }
@@ -32,7 +34,11 @@ get_conf() { [ -f "$CONF" ] && sed -n "s/^$1=//p" "$CONF" | tail -1 | grep . || 
 set_conf() {
 	install -d -m755 "$ETC"; touch "$CONF"
 	grep -v "^$1=" "$CONF" > "$CONF.new" || true
-	echo "$1=$2" >> "$CONF.new"; mv "$CONF.new" "$CONF"
+	echo "$1=$2" >> "$CONF.new"; chmod 644 "$CONF.new"; mv "$CONF.new" "$CONF"
+}
+
+existing_pass() { # conf file
+	sed -n 's/^sae_password=//p; s/^[[:space:]]*sae_password="\(.*\)"$/\1/p' "$1" 2>/dev/null | head -1
 }
 
 fetch_heltec() {
@@ -98,6 +104,7 @@ enable_role() { # role
 
 cmd_ap() {
 	need_root; parse_role_args "$@"
+	[ -n "$PASS" ] || PASS=$(existing_pass "$ETC/hostapd.conf")
 	[ -n "$PASS" ] || PASS=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 	[ ${#PASS} -ge 8 ] || die "password must have at least 8 characters"
 	local country; country=$(get_conf COUNTRY US)
@@ -135,6 +142,7 @@ CONF
 
 cmd_sta() {
 	need_root; parse_role_args "$@"
+	[ -n "$PASS" ] || PASS=$(existing_pass "$ETC/wpa_supplicant.conf")
 	[ -n "$PASS" ] || die "--password is required (printed by 'halow-setup ap' on the access point)"
 	local country; country=$(get_conf COUNTRY US)
 	install -d -m755 "$ETC"
@@ -154,6 +162,14 @@ CONF
 	set_conf ADDRESS "${ADDR:-10.42.0.2/24}"
 	enable_role sta
 	echo "Station for '$SSID' started, address ${ADDR:-10.42.0.2/24}. Check with: halow-setup status"
+}
+
+cmd_password() {
+	need_root
+	local p
+	p=$(existing_pass "$ETC/hostapd.conf"); [ -n "$p" ] || p=$(existing_pass "$ETC/wpa_supplicant.conf")
+	[ -n "$p" ] || die "no AP or STA configured"
+	echo "$p"
 }
 
 cmd_off() {
@@ -183,6 +199,7 @@ board)  shift; cmd_board "$@" ;;
 ap)     shift; cmd_ap "$@" ;;
 sta)    shift; cmd_sta "$@" ;;
 off)    cmd_off ;;
+password) cmd_password ;;
 status) cmd_status ;;
 *)      usage; [ -n "${1:-}" ] && exit 1 || exit 0 ;;
 esac

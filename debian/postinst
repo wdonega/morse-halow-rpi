@@ -1,5 +1,7 @@
 #!/bin/sh
 set -e
+# confmodule also sends stdout to stderr, so DKMS output cannot confuse debconf.
+. /usr/share/debconf/confmodule
 VER=@DRIVER_VERSION@
 SHARE=/usr/share/morse-halow-rpi
 BEGIN='# >>> morse-halow-rpi'
@@ -44,6 +46,40 @@ systemctl reload NetworkManager >/dev/null 2>&1 || true
 for s in halow-ap halow-sta; do
 	if systemctl is-enabled --quiet "$s" 2>/dev/null; then systemctl try-restart "$s" || true; fi
 done
+
+# --- board and role from debconf (questions or preseed) --------------------------------
+# Only on a fresh install or dpkg-reconfigure: upgrades keep what halow-setup configured.
+# Preseed files easily carry extra spaces (debconf-set-selections keeps them).
+trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+apply_role() { # role ssid password address
+	r=$1; s=$2; p=$3; a=$4
+	set -- "$r" --ssid "$s"
+	[ -z "$p" ] || set -- "$@" --password "$p"
+	[ -z "$a" ] || set -- "$@" --address "$a"
+	halow-setup "$@"
+}
+if [ -z "${2:-}" ] || [ -n "${DEBCONF_RECONFIGURE:-}" ]; then
+	db_get morse-halow-rpi/board; BOARD=$(trim "$RET")
+	db_get morse-halow-rpi/country; COUNTRY=$(trim "$RET"); COUNTRY=${COUNTRY:-US}
+	if [ "$BOARD" = other ]; then db_get morse-halow-rpi/bcf; BOARD=$(trim "$RET"); fi
+	if [ -n "$BOARD" ] && [ "$BOARD" != none ]; then
+		halow-setup board "$BOARD" "$COUNTRY" \
+			|| echo "morse-halow-rpi: board setup failed; run: sudo halow-setup board $BOARD $COUNTRY"
+	fi
+
+	db_get morse-halow-rpi/role; ROLE=$(trim "$RET")
+	if [ "$ROLE" = ap ] || [ "$ROLE" = sta ]; then
+		db_get morse-halow-rpi/ssid; SSID=$(trim "$RET"); SSID=${SSID:-halow}
+		db_get morse-halow-rpi/password; PASS=$(trim "$RET")
+		db_get morse-halow-rpi/address; ADDR=$(trim "$RET")
+		apply_role "$ROLE" "$SSID" "$PASS" "$ADDR" \
+			|| echo "morse-halow-rpi: $ROLE setup failed; run: sudo halow-setup $ROLE --ssid ... --password ..."
+	elif [ "$ROLE" = none ] && [ -n "${DEBCONF_RECONFIGURE:-}" ]; then
+		halow-setup off || true
+	fi
+	# Do not keep the password in the debconf database; it lives in /etc/halow (mode 600).
+	db_set morse-halow-rpi/password ""
+fi
 
 if [ ! -f /etc/modprobe.d/morse.conf ]; then
 	echo "morse-halow-rpi: choose your board: sudo halow-setup board hc01p   (Heltec HT-HC01P)"
