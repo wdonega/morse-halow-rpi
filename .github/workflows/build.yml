@@ -1,0 +1,41 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    # Native arm64 runner; the Debian trixie container matches Raspberry Pi OS (trixie) libraries.
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - name: Build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential pkg-config \
+            libnl-3-dev libnl-genl-3-dev libnl-route-3-dev libssl-dev libusb-1.0-0-dev \
+            device-tree-compiler dpkg-dev curl ca-certificates patch file
+      - uses: actions/checkout@v4
+      - name: Build package
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
+          ./build.sh
+      - name: Package info
+        run: dpkg-deb --info dist/*.deb && dpkg-deb --contents dist/*.deb | awk '{print $6}' | head -60
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: dist/*.deb
+      - name: Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.deb
+          generate_release_notes: true

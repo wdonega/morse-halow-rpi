@@ -1,0 +1,188 @@
+#!/bin/bash
+# halow-setup: pick the HaLow board and run this Pi as an access point or a station.
+set -euo pipefail
+NAME=morse-halow-rpi
+SHARE=/usr/share/$NAME
+ETC=/etc/halow
+CONF=$ETC/halow.conf
+FW=/usr/lib/firmware/morse
+. "$SHARE/versions.env"
+
+usage() {
+	cat <<USAGE
+Usage:
+  halow-setup board <hc01p|wm6108|FILE.bin> [COUNTRY]
+        Select the board configuration file (BCF) and country (default US).
+        hc01p  = Heltec HT-HC01P V2 (BCF downloaded from Heltec)
+        wm6108 = Seeed Wio-WM6108 / Quectel FGH100M-H
+        FILE.bin = any other BCF (copied to $FW)
+  halow-setup ap  [--ssid SSID] [--password PASS] [--address CIDR]
+        Run as access point (default SSID "halow", address 10.42.0.1/24,
+        random password printed at the end).
+  halow-setup sta --password PASS [--ssid SSID] [--address CIDR]
+        Run as station (default address 10.42.0.2/24).
+  halow-setup off      Stop and disable the AP/STA service.
+  halow-setup status   Show board, role and link state.
+USAGE
+}
+die() { echo "halow-setup: $*" >&2; exit 1; }
+need_root() { [ "$(id -u)" = 0 ] || die "run with sudo"; }
+
+get_conf() { [ -f "$CONF" ] && sed -n "s/^$1=//p" "$CONF" | tail -1 | grep . || echo "$2"; }
+set_conf() {
+	install -d -m755 "$ETC"; touch "$CONF"
+	grep -v "^$1=" "$CONF" > "$CONF.new" || true
+	echo "$1=$2" >> "$CONF.new"; mv "$CONF.new" "$CONF"
+}
+
+fetch_heltec() {
+	local f=$FW/bcf_HC01P-V2.bin tmp
+	if [ -f "$f" ] && echo "$HELTEC_HC01P_BCF_SHA256  $f" | sha256sum -c --quiet 2>/dev/null; then return; fi
+	echo "Downloading the Heltec HT-HC01P BCF from $HELTEC_HC01P_BCF_URL"
+	tmp=$(mktemp)
+	curl -fsSL "$HELTEC_HC01P_BCF_URL" -o "$tmp" || die "download failed; copy bcf_HC01P-V2.bin from Heltec and run: halow-setup board /path/bcf_HC01P-V2.bin"
+	echo "$HELTEC_HC01P_BCF_SHA256  $tmp" | sha256sum -c --quiet || die "checksum mismatch for the Heltec BCF"
+	install -m644 "$tmp" "$f"; unlink "$tmp"
+}
+
+cmd_board() {
+	need_root
+	local b=${1:-} country=${2:-US} bcf
+	case "$b" in
+	hc01p)  bcf=bcf_HC01P-V2.bin; fetch_heltec ;;
+	wm6108) bcf=bcf_fgh100mhaamd.bin ;;
+	*.bin)  bcf=$(basename "$b"); [ -f "$b" ] && [ "$(readlink -f "$b")" != "$FW/$bcf" ] && install -m644 "$b" "$FW/" ;;
+	*)      usage; exit 1 ;;
+	esac
+	[ -f "$FW/$bcf" ] || die "$FW/$bcf not found"
+	country=$(echo "$country" | tr a-z A-Z)
+	cat > /etc/modprobe.d/morse.conf <<CONF
+# Written by: halow-setup board $b $country
+# ignore_user_regdom: keep this country even if the host sets another regdom (e.g. for onboard Wi-Fi).
+# spi_clock_speed: 50 MHz gives cmd53 write errors on the tested boards.
+options morse bcf=$bcf country=$country ignore_user_regdom=1 spi_clock_speed=25000000
+CONF
+	set_conf BOARD "$b"; set_conf COUNTRY "$country"
+	echo "Board: $b, BCF: $bcf, country: $country."
+	if lsmod | grep -q '^morse '; then
+		echo "Reloading the driver..."
+		systemctl stop halow-ap halow-sta 2>/dev/null || true
+		modprobe -r morse && modprobe morse || echo "Reload failed; reboot instead."
+		for s in halow-ap halow-sta; do systemctl is-enabled --quiet $s 2>/dev/null && systemctl start $s || true; done
+	else
+		echo "Reboot to load the driver (sudo reboot)."
+	fi
+}
+
+parse_role_args() {
+	SSID=halow PASS="" ADDR=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--ssid) SSID=$2; shift 2 ;;
+		--password) PASS=$2; shift 2 ;;
+		--address) ADDR=$2; shift 2 ;;
+		*) usage; exit 1 ;;
+		esac
+	done
+	[ ${#SSID} -le 32 ] || die "SSID longer than 32 characters"
+	case "$SSID$PASS" in *\"*|*$'\n'*) die "SSID and password must not contain quotes or newlines" ;; esac
+}
+
+enable_role() { # role
+	local other=sta; [ "$1" = sta ] && other=ap
+	systemctl disable --now "halow-$other" >/dev/null 2>&1 || true
+	systemctl enable "halow-$1" >/dev/null 2>&1
+	systemctl restart "halow-$1"
+	set_conf ROLE "$1"
+}
+
+cmd_ap() {
+	need_root; parse_role_args "$@"
+	[ -n "$PASS" ] || PASS=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+	[ ${#PASS} -ge 8 ] || die "password must have at least 8 characters"
+	local country; country=$(get_conf COUNTRY US)
+	[ "$country" = US ] || echo "Warning: only US channel 38 (921 MHz) has been tested; check the channel for $country." >&2
+	install -d -m755 "$ETC"
+	umask 077
+	cat > "$ETC/hostapd.conf" <<CONF
+# Written by halow-setup. interface= is filled in at start by halow-run.
+ctrl_interface=/var/run/hostapd_s1g
+ssid=$SSID
+country_code=$country
+hw_mode=a
+# S1G channel 38 = 921 MHz, 2 MHz wide (US op class 69); inside the 915-928 MHz band.
+channel=38
+op_class=69
+ieee80211ah=1
+s1g_prim_chwidth=1
+s1g_prim_1mhz_chan_index=0
+s1g_capab=[SHORT-GI-ALL]
+wmm_enabled=1
+auth_algs=1
+wpa=2
+wpa_key_mgmt=SAE
+rsn_pairwise=CCMP
+ieee80211w=2
+sae_pwe=1
+sae_password=$PASS
+CONF
+	set_conf ADDRESS "${ADDR:-10.42.0.1/24}"
+	enable_role ap
+	echo "Access point '$SSID' up, address ${ADDR:-10.42.0.1/24}."
+	echo "On the other Pi run:"
+	echo "  sudo halow-setup sta --ssid '$SSID' --password '$PASS'"
+}
+
+cmd_sta() {
+	need_root; parse_role_args "$@"
+	[ -n "$PASS" ] || die "--password is required (printed by 'halow-setup ap' on the access point)"
+	local country; country=$(get_conf COUNTRY US)
+	install -d -m755 "$ETC"
+	umask 077
+	cat > "$ETC/wpa_supplicant.conf" <<CONF
+# Written by halow-setup.
+ctrl_interface=/var/run/wpa_supplicant_s1g
+country=$country
+sae_pwe=1
+network={
+	ssid="$SSID"
+	key_mgmt=SAE
+	sae_password="$PASS"
+	ieee80211w=2
+}
+CONF
+	set_conf ADDRESS "${ADDR:-10.42.0.2/24}"
+	enable_role sta
+	echo "Station for '$SSID' started, address ${ADDR:-10.42.0.2/24}. Check with: halow-setup status"
+}
+
+cmd_off() {
+	need_root
+	systemctl disable --now halow-ap halow-sta >/dev/null 2>&1 || true
+	set_conf ROLE none
+	echo "HaLow AP/STA service stopped and disabled."
+}
+
+cmd_status() {
+	echo "Board:   $(get_conf BOARD 'not set (run: halow-setup board ...)')"
+	echo "Country: $(get_conf COUNTRY US)"
+	echo "Role:    $(get_conf ROLE none)"
+	local i; i=$(/usr/libexec/$NAME/halow-run iface 2>/dev/null || true)
+	if [ -z "$i" ]; then echo "Interface: none (driver not loaded? see: sudo halow-check)"; return; fi
+	echo "Interface: $i"
+	ip -br addr show dev "$i"
+	if systemctl is-active --quiet halow-ap; then
+		hostapd_cli_s1g -p /var/run/hostapd_s1g -i "$i" all_sta 2>/dev/null | grep -E '^[0-9a-f:]{17}$' | sed 's/^/  station: /' || true
+	elif systemctl is-active --quiet halow-sta; then
+		wpa_cli_s1g -p /var/run/wpa_supplicant_s1g -i "$i" status 2>/dev/null | grep -E '^(wpa_state|ssid|bssid|freq)=' | sed 's/^/  /' || true
+	fi
+}
+
+case "${1:-}" in
+board)  shift; cmd_board "$@" ;;
+ap)     shift; cmd_ap "$@" ;;
+sta)    shift; cmd_sta "$@" ;;
+off)    cmd_off ;;
+status) cmd_status ;;
+*)      usage; [ -n "${1:-}" ] && exit 1 || exit 0 ;;
+esac

@@ -1,0 +1,36 @@
+#!/bin/bash
+# halow-run ap|sta|iface: started by halow-ap.service / halow-sta.service.
+# Finds the Morse HaLow interface (its name depends on the other Wi-Fi on the Pi), sets the
+# address from /etc/halow/halow.conf and starts hostapd_s1g or wpa_supplicant_s1g on it.
+set -euo pipefail
+ETC=/etc/halow
+
+find_iface() {
+	local d
+	for d in /sys/class/net/*; do
+		[ "$(basename "$(readlink -f "$d/device/driver/module" 2>/dev/null)")" = morse ] && { basename "$d"; return 0; }
+	done
+	return 1
+}
+
+[ "${1:-}" = iface ] && { find_iface; exit; }
+
+IFACE=""
+for _ in $(seq 60); do IFACE=$(find_iface) && break; sleep 1; done
+[ -n "$IFACE" ] || { echo "halow-run: no Morse HaLow interface after 60 s (driver loaded? board set?)" >&2; exit 1; }
+
+ADDRESS=$(sed -n 's/^ADDRESS=//p' "$ETC/halow.conf" 2>/dev/null | tail -1 || true)
+ip addr flush dev "$IFACE"
+[ -n "$ADDRESS" ] && ip addr add "$ADDRESS" dev "$IFACE"
+echo "halow-run: $1 on $IFACE ${ADDRESS:-(no address)}"
+
+case "${1:-}" in
+ap)
+	install -d -m700 /run/halow
+	{ echo "interface=$IFACE"; grep -v '^interface=' "$ETC/hostapd.conf"; } > /run/halow/hostapd.conf
+	exec /usr/sbin/hostapd_s1g /run/halow/hostapd.conf ;;
+sta)
+	exec /usr/sbin/wpa_supplicant_s1g -i "$IFACE" -c "$ETC/wpa_supplicant.conf" ;;
+*)
+	echo "usage: halow-run ap|sta|iface" >&2; exit 1 ;;
+esac

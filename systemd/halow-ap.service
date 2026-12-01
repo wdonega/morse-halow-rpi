@@ -1,0 +1,14 @@
+[Unit]
+Description=Wi-Fi HaLow access point (hostapd_s1g)
+ConditionPathExists=/etc/halow/hostapd.conf
+After=systemd-modules-load.service network-pre.target
+Wants=network-pre.target
+Conflicts=halow-sta.service
+
+[Service]
+ExecStart=/usr/libexec/morse-halow-rpi/halow-run ap
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

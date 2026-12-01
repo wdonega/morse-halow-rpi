@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+BEGIN='# >>> morse-halow-rpi'
+END='# <<< morse-halow-rpi'
+case "$1" in
+remove|purge)
+	CFG=/boot/firmware/config.txt; [ -f "$CFG" ] || CFG=/boot/config.txt
+	if [ -f "$CFG" ] && grep -qxF "$BEGIN" "$CFG"; then
+		sed -i "/^$BEGIN\$/,/^$END\$/d" "$CFG"
+		echo "morse-halow-rpi: SPI overlay removed from $CFG."
+	fi
+	rm -f "$(dirname "$CFG")/overlays/morse-mm6108-spi.dtbo"
+	systemctl daemon-reload >/dev/null 2>&1 || true
+	;;
+esac
+if [ "$1" = purge ]; then
+	rm -rf /etc/halow
+	rm -f /etc/modprobe.d/morse.conf /usr/lib/firmware/morse/bcf_HC01P-V2.bin
+fi
+exit 0

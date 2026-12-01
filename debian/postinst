@@ -1,0 +1,52 @@
+#!/bin/sh
+set -e
+VER=@DRIVER_VERSION@
+SHARE=/usr/share/morse-halow-rpi
+BEGIN='# >>> morse-halow-rpi'
+END='# <<< morse-halow-rpi'
+
+[ "$1" = configure ] || exit 0
+
+# --- driver (DKMS) -----------------------------------------------------------------
+# Drop other versions of the morse module (older packages or manual installs).
+for v in $(dkms status -m morse 2>/dev/null | sed -n 's|^morse/\([^,:]*\).*|\1|p' | sort -u); do
+	[ "$v" = "$VER" ] || dkms remove -m morse -v "$v" --all >/dev/null 2>&1 || true
+done
+dkms status -m morse -v "$VER" 2>/dev/null | grep -q . || dkms add -m morse -v "$VER"
+for b in /lib/modules/*/build; do
+	[ -d "$b" ] || continue
+	k=$(basename "$(dirname "$b")")
+	dkms install -m morse -v "$VER" -k "$k" || echo "morse: DKMS build failed for $k" >&2
+done
+if [ ! -d "/lib/modules/$(uname -r)/build" ]; then
+	echo "morse: no headers for the running kernel. Run: sudo apt install linux-headers-$(uname -r)" >&2
+	echo "       then: sudo dpkg-reconfigure morse-halow-rpi" >&2
+fi
+
+# --- device tree overlay -------------------------------------------------------------
+CFG=/boot/firmware/config.txt; [ -f "$CFG" ] || CFG=/boot/config.txt
+if [ -f "$CFG" ]; then
+	install -m644 "$SHARE/morse-mm6108-spi.dtbo" "$(dirname "$CFG")/overlays/"
+	if ! grep -qxF "$BEGIN" "$CFG"; then
+		[ -f "$CFG.bak-morse-halow" ] || cp "$CFG" "$CFG.bak-morse-halow"
+		sed -i '/^dtoverlay=morse-hc01p$/d' "$CFG"	# line left by the old install.sh
+		printf '\n%s\n[all]\ndtparam=spi=on\ndtoverlay=morse-mm6108-spi\n%s\n' "$BEGIN" "$END" >> "$CFG"
+		touch /run/reboot-required 2>/dev/null || true
+		echo "morse-halow-rpi: SPI overlay added to $CFG (backup: $CFG.bak-morse-halow). Reboot to load it."
+	fi
+else
+	echo "morse-halow-rpi: config.txt not found; add 'dtparam=spi=on' and 'dtoverlay=morse-mm6108-spi' by hand." >&2
+fi
+
+# --- services ------------------------------------------------------------------------
+systemctl daemon-reload >/dev/null 2>&1 || true
+systemctl reload NetworkManager >/dev/null 2>&1 || true
+for s in halow-ap halow-sta; do
+	if systemctl is-enabled --quiet "$s" 2>/dev/null; then systemctl try-restart "$s" || true; fi
+done
+
+if [ ! -f /etc/modprobe.d/morse.conf ]; then
+	echo "morse-halow-rpi: choose your board: sudo halow-setup board hc01p   (Heltec HT-HC01P)"
+	echo "                                    sudo halow-setup board wm6108  (Seeed Wio-WM6108)"
+fi
+exit 0

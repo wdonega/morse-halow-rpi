@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+VER=@DRIVER_VERSION@
+case "$1" in
+remove|deconfigure)
+	for s in halow-ap halow-sta; do systemctl disable --now "$s" >/dev/null 2>&1 || true; done
+	dkms remove -m morse -v "$VER" --all >/dev/null 2>&1 || true
+	;;
+upgrade)
+	dkms remove -m morse -v "$VER" --all >/dev/null 2>&1 || true
+	;;
+esac
+exit 0

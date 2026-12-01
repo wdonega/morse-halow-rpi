@@ -1,0 +1,129 @@
+# morse-halow-rpi
+
+Wi-Fi HaLow (802.11ah) on stock **Raspberry Pi OS**, for SPI boards built on the **Morse Micro MM6108**.
+No custom image: one `.deb` installs the driver (DKMS), firmware, device tree overlay and the S1G
+builds of `hostapd` / `wpa_supplicant`, and `halow-setup` turns the Pi into an access point or a station.
+
+```sh
+sudo apt install ./morse-halow-rpi_*_arm64.deb linux-headers-$(uname -r)
+sudo halow-setup board hc01p        # or: wm6108
+sudo reboot
+sudo halow-setup ap                 # on one Pi; prints the command for the other
+sudo halow-setup sta --password ... # on the other Pi
+```
+
+## Hardware
+
+### Tested
+
+| Host | OS / kernel | Board | Result |
+|---|---|---|---|
+| Raspberry Pi 5 (RP1 SPI) | Raspberry Pi OS trixie, 6.18 `rpi-2712` | Heltec HT-HC01P V2 | works, used as AP |
+| Raspberry Pi 400 | Raspberry Pi OS trixie, 6.18 `rpi-v8` | Seeed Wio-WM6108 on WM1302 Pi HAT | works, used as STA |
+
+Link between the two: US channel 38 (921 MHz, 2 MHz wide), WPA3-SAE, with antennas on both boards.
+0% ping loss (about 35 ms average), about 3.5 Mbit/s iperf3 each way, signal about -35 dBm at short range.
+
+Not yet tested, but expected to work: the Heltec board on a Pi 4/400, and the Seeed board on a Pi 5
+(it was only tried there before the right pin map was known).
+
+### Should work (untested)
+
+- **Other MM6108 SPI boards** with the same wiring (CS on GPIO8 / CE0, reset on GPIO5, IRQ on GPIO25),
+  for example other Quectel FGH100M carriers or the Morse Micro evaluation boards. Pick their BCF with
+  `halow-setup board /usr/lib/firmware/morse/<bcf>.bin`; every BCF from `morse-firmware` is installed.
+- **Other wiring**: edit `overlay/morse-mm6108-spi.dts` (pins) and rebuild.
+- **Raspberry Pi 3, 4, Zero 2 W, CM4/CM5** on a **64-bit** Raspberry Pi OS (bookworm or trixie).
+  The overlay uses generic labels and the driver patch is not Pi 5 specific.
+
+### Not supported
+
+- 32-bit Raspberry Pi OS (the package is arm64 only).
+- USB or SDIO HaLow adapters, and MM8108 boards: the MM8108 firmware is included but nothing here
+  was tested with it.
+- HaLow chips from other vendors (e.g. Newracom NRC7292/NRC7394): different driver.
+
+## Pins
+
+| Signal | BCM GPIO | Header pin |
+|---|---|---|
+| SPI MOSI / MISO / SCLK | 10 / 9 / 11 | 19 / 21 / 23 |
+| CS (CE0, driven as GPIO) | 8 | 24 |
+| Reset | 5 | 29 |
+| SPI IRQ (active low) | 25 | 22 |
+
+`power-gpios` (wake on GPIO3, busy on GPIO7) is not used: GPIO3 is I2C1 SCL and is often taken
+(e.g. by an Argon case fan). The driver then runs without hardware power save.
+The pin map published for the WM1302 HAT (reset 17 / IRQ 5) did not match the Seeed HAT tested here;
+these pins were measured on the hardware.
+
+## Usage
+
+| Command | What it does |
+|---|---|
+| `halow-setup board hc01p [COUNTRY]` | Heltec HT-HC01P; downloads its BCF from Heltec (checksum pinned) |
+| `halow-setup board wm6108 [COUNTRY]` | Seeed Wio-WM6108 / Quectel FGH100M-H |
+| `halow-setup board FILE.bin [COUNTRY]` | any other BCF |
+| `halow-setup ap [--ssid S] [--password P] [--address CIDR]` | access point, default `halow`, `10.42.0.1/24`, random password |
+| `halow-setup sta --password P [--ssid S] [--address CIDR]` | station, default `10.42.0.2/24` |
+| `halow-setup off` / `status` | stop the service / show board, role, link |
+| `halow-check` | driver, overlay, dmesg and interface diagnostics |
+
+The role survives reboots (`halow-ap.service` or `halow-sta.service`). Files live in `/etc/halow/`.
+The HaLow interface is found by driver, so its name (`wlan0`, `wlan1`, ...) does not matter, and
+NetworkManager is told to leave it alone (`driver:morse_spi`).
+
+COUNTRY must exist in the board's BCF (default `US`). Only US channel 38 has been tested. In Brazil it
+falls inside the 915-928 MHz band; check your local rules before transmitting.
+
+## What the package changes
+
+- Builds the `morse` module with DKMS for every installed kernel that has headers (rebuilt on kernel updates).
+- Adds this block to `config.txt` (backup in `config.txt.bak-morse-halow`); removing the package removes it:
+  ```
+  # >>> morse-halow-rpi
+  [all]
+  dtparam=spi=on
+  dtoverlay=morse-mm6108-spi
+  # <<< morse-halow-rpi
+  ```
+- Writes `/etc/modprobe.d/morse.conf` when you run `halow-setup board`.
+
+## Driver patches
+
+The package applies two patches to Morse Micro's `morse_driver` (`patches/morse_driver/`),
+submitted upstream in [MorseMicro/morse_driver#21](https://github.com/MorseMicro/morse_driver/pull/21):
+
+1. **GPIO chip select during init.** On kernels >= 6.4 `SPI_CS_HIGH` is ignored for GPIO chip selects, so
+   the chip's SPI-mode training burst goes out with CS asserted. Every response then arrives two bits off
+   and probe fails at CMD63 with `-71`. The patch releases the CS GPIO for the burst. (`spi_transfer.cs_off`
+   is no help: the Pi 5's DesignWare controller stops the clock and the transfer times out.)
+   [#16](https://github.com/MorseMicro/morse_driver/pull/16) fixes the same symptom differently, tested on a Pi 4.
+2. **`ignore_user_regdom` parameter.** Keeps the `country` module parameter when the host sets another
+   regulatory domain (e.g. `cfg80211.ieee80211_regdom=BR` for the onboard Wi-Fi) that the BCF lacks.
+
+## Troubleshooting
+
+- **Only `RX signal field error` in dmesg and the station keeps scanning:** antennas. Neither side hears
+  anything without them. Power off before connecting them.
+- **`cmd53_write` errors:** the SPI clock is too fast; the package uses 25 MHz (`spi_clock_speed`).
+- **`Country code XX not found in BCF`:** pick a country the BCF has (`halow-setup board <board> US`).
+- **CMD63 `-71` at probe:** the driver was not built from this package (unpatched).
+- **Power:** use the official supply. The boards brown out on weak ones.
+
+## Building
+
+`build.sh` downloads the pinned upstream sources (`versions.env`), applies the patches, builds the
+userspace tools and produces `dist/morse-halow-rpi_<version>_arm64.deb`. It needs Debian or Raspberry Pi OS
+trixie on arm64 with the build dependencies listed at the top of the script. GitHub Actions builds it on
+every push and attaches the `.deb` to a release for every `v*` tag.
+
+## Licensing
+
+- This repository (patches, scripts, overlay): GPL-2.0, see `LICENSE`.
+- `morse_driver`: GPL-2.0. `hostap`: BSD. `morse_cli`: GPL-2.0-or-later.
+- MM6108 firmware and the BCFs from `morse-firmware`: Morse Micro binary distribution license, for use only with
+  Morse Micro HaLow chips. They are redistributed unmodified with their licenses in `/usr/share/doc/morse-halow-rpi/`.
+- The Heltec BCF is not redistributed; `halow-setup` downloads it from Heltec.
+
+Not affiliated with Morse Micro, Heltec, Seeed Studio or Quectel.

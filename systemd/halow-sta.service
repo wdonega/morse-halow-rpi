@@ -1,0 +1,14 @@
+[Unit]
+Description=Wi-Fi HaLow station (wpa_supplicant_s1g)
+ConditionPathExists=/etc/halow/wpa_supplicant.conf
+After=systemd-modules-load.service network-pre.target
+Wants=network-pre.target
+Conflicts=halow-ap.service
+
+[Service]
+ExecStart=/usr/libexec/morse-halow-rpi/halow-run sta
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

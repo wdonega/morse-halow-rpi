@@ -1,0 +1,54 @@
+From 29d384076c8009b5f4dfdc9a7d1d5d4383062cc3 Mon Sep 17 00:00:00 2001
+From: William Donega <29786432+wdonega@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 09:16:04 -0300
+Subject: [PATCH 2/2] mac: add ignore_user_regdom module parameter
+
+Hosts often set a cfg80211 regulatory domain for their onboard Wi-Fi
+(e.g. cfg80211.ieee80211_regdom=BR on the kernel command line). The
+driver follows that hint and fails when the country is not present in
+the board's BCF, leaving the HaLow interface unusable.
+
+ignore_user_regdom=1 keeps the country given by the 'country' module
+parameter and ignores later regulatory notifications. Default is off,
+so behaviour is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mac.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/mac.c b/mac.c
+index 77e9c7f..f8b7c90 100644
+--- a/mac.c
++++ b/mac.c
+@@ -205,6 +205,13 @@ module_param_string(country, country, sizeof(country), 0644);
+ MODULE_PARM_DESC(country,
+ "The ISO/IEC alpha2 country code for the country in which this device is currently operating.");
+ 
++/* Keep the 'country' parameter even when userspace sets another regdom (e.g. cfg80211
++ * ieee80211_regdom=BR for the onboard Wi-Fi) that the board's BCF does not cover.
++ */
++static bool ignore_user_regdom;
++module_param(ignore_user_regdom, bool, 0644);
++MODULE_PARM_DESC(ignore_user_regdom, "Ignore userspace regulatory domain changes");
++
+ /* Set limit on rate chain: could be 1, 2, 3 or 4 */
+ static uint max_rates __read_mostly = INIT_MAX_RATES_NUM;
+ module_param(max_rates, uint, 0644);
+@@ -7610,6 +7617,13 @@ static void morse_reg_notifier(struct wiphy *wiphy, struct regulatory_request *r
+ 
+ 	MORSE_INFO(mors, "Regulatory notification received on %s\n", wiphy_name(wiphy));
+ 
++	if (ignore_user_regdom) {
++		MORSE_INFO(mors, "Ignoring regulatory change to %c%c, keeping %c%c\n",
++			   request->alpha2[0], request->alpha2[1],
++			   mors->country[0], mors->country[1]);
++		return;
++	}
++
+ 	if (request->initiator != NL80211_REGDOM_SET_BY_USER ||
+ 	    request->user_reg_hint_type != NL80211_USER_REG_HINT_USER) {
+ 		MORSE_INFO(mors, "Unsupported regulatory notification from %s\n",
+-- 
+2.54.0
+

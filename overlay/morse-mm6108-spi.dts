@@ -1,0 +1,69 @@
+// Morse Micro MM6108 HaLow module on SPI0, Raspberry Pi 40-pin header.
+// Tested: Heltec HT-HC01P V2 and Seeed Wio-WM6108 (WM1302 HAT); both use these pins.
+// Pins (BCM): CS=GPIO8 (SPI0 CE0, driven as a GPIO), reset=GPIO5, SPI IRQ=GPIO25 (active low).
+// power-gpios (wake=GPIO3, busy=GPIO7) is left out on purpose: GPIO3 is I2C1 SCL and is often
+// in use (e.g. Argon case fan). The driver then runs without hardware power save.
+// Generic labels (&spi0, &gpio, &spi0_cs_pins) work on Pi 3/4/400/5; Pi 5 firmware maps them to RP1.
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2835";
+
+	fragment@0 {
+		target = <&spi0_cs_pins>;
+		__overlay__ {
+			brcm,pins = <8>;
+		};
+	};
+
+	fragment@1 {
+		target = <&gpio>;
+		__overlay__ {
+			morse_pins: morse_pins {
+				brcm,pins = <5 25>;
+				brcm,function = <1 0>;	/* reset: output, irq: input */
+				brcm,pull = <0 2>;	/* irq: pull-up */
+			};
+		};
+	};
+
+	fragment@2 {
+		target = <&spi0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			cs-gpios = <&gpio 8 1>;
+			status = "okay";
+
+			mm6108: mm6108@0 {
+				compatible = "morse,mm610x-spi";
+				reg = <0>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&morse_pins>;
+				reset-gpios = <&gpio 5 0>;
+				spi-irq-gpios = <&gpio 25 0>;
+				spi-max-frequency = <50000000>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@3 {
+		target = <&spidev0>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@4 {
+		target = <&spidev1>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	__overrides__ {
+		speed = <&mm6108>, "spi-max-frequency:0";
+	};
+};

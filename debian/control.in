@@ -1,0 +1,13 @@
+Package: morse-halow-rpi
+Version: @VERSION@
+Architecture: @ARCH@
+Section: kernel
+Priority: optional
+Maintainer: William Donega <29786432+wdonega@users.noreply.github.com>
+Homepage: https://github.com/wdonega/morse-halow-rpi
+Depends: dkms, iproute2, curl, @SHLIBS@
+Description: Wi-Fi HaLow (Morse Micro MM6108 over SPI) for Raspberry Pi OS
+ Patched Morse Micro morse_driver built with DKMS, MM6108 firmware and
+ board configuration files, a device tree overlay for SPI0, the Morse
+ S1G builds of hostapd and wpa_supplicant, morse_cli, and halow-setup to
+ pick the board and run the Pi as a HaLow access point or station.
