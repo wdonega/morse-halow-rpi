@@ -27,6 +27,8 @@ jobs:
         run: |
           if [ "${GITHUB_REF_TYPE}" = tag ]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
           ./build.sh
+          # Stable name for https://github.com/<repo>/releases/latest/download/morse-halow-rpi_arm64.deb
+          cp dist/morse-halow-rpi_*_arm64.deb dist/morse-halow-rpi_arm64.deb
       - name: Package info
         run: dpkg-deb --info dist/*.deb && dpkg-deb --contents dist/*.deb | awk '{print $6}' | head -60
       - uses: actions/upload-artifact@v4

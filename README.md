@@ -1,25 +1,41 @@
 # morse-halow-rpi
 
-Wi-Fi HaLow (802.11ah) on stock **Raspberry Pi OS**, for SPI boards built on the **Morse Micro MM6108**.
-No custom image: one `.deb` installs the driver (DKMS), firmware, device tree overlay and the S1G
-builds of `hostapd` / `wpa_supplicant`, and `halow-setup` turns the Pi into an access point or a station.
+[![build](https://github.com/wdonega/morse-halow-rpi/actions/workflows/build.yml/badge.svg)](https://github.com/wdonega/morse-halow-rpi/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/wdonega/morse-halow-rpi)](https://github.com/wdonega/morse-halow-rpi/releases/latest)
+[![license](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
+
+**Wi-Fi HaLow (802.11ah) on stock Raspberry Pi OS** for SPI boards built on the **Morse Micro MM6108**,
+such as the **Heltec HT-HC01P** and the **Seeed Studio Wio-WM6108 (WM1302 Pi HAT)**.
+
+No custom image and no kernel rebuild: one `.deb` installs the patched driver (DKMS), firmware,
+device tree overlay and the S1G builds of `hostapd` / `wpa_supplicant`, and sets the Pi up as a
+HaLow **access point** or **station**. Tested on a Raspberry Pi 5 and a Raspberry Pi 400 with kernel 6.18.
+
+## Install
 
 ```sh
-sudo apt install ./morse-halow-rpi_*_arm64.deb linux-headers-$(uname -r)
+curl -fLO https://github.com/wdonega/morse-halow-rpi/releases/latest/download/morse-halow-rpi_arm64.deb
+sudo apt install ./morse-halow-rpi_arm64.deb linux-headers-$(uname -r)
 sudo reboot
 ```
 
 The install asks for the board, the role (access point or station), the network name and password.
-To install with no questions (scripts, many Pis), answer them first with a preseed file:
+After the reboot the Pi is on the HaLow network.
+
+### Unattended (no questions)
+
+Answer the questions in advance with a preseed file, for scripts or many Pis:
 
 ```sh
-sudo debconf-set-selections sta.preseed     # see examples/ap.preseed and examples/sta.preseed
-sudo DEBIAN_FRONTEND=noninteractive apt install -y ./morse-halow-rpi_*_arm64.deb linux-headers-$(uname -r)
+curl -fLO https://raw.githubusercontent.com/wdonega/morse-halow-rpi/main/examples/sta.preseed
+nano sta.preseed          # board, ssid, password, address (ap.preseed for an access point)
+sudo debconf-set-selections sta.preseed
+curl -fLO https://github.com/wdonega/morse-halow-rpi/releases/latest/download/morse-halow-rpi_arm64.deb
+sudo DEBIAN_FRONTEND=noninteractive apt install -y ./morse-halow-rpi_arm64.deb linux-headers-$(uname -r)
 sudo reboot
 ```
 
-After the reboot the Pi is on the HaLow network. Change anything later with `sudo dpkg-reconfigure morse-halow-rpi`
-or `halow-setup`.
+Change anything later with `sudo dpkg-reconfigure morse-halow-rpi` or `halow-setup`.
 
 ## Hardware
 
@@ -72,7 +88,7 @@ Not yet tested, but expected to work: the Heltec board on a Pi 4/400, and the Se
 The pin map published for the WM1302 HAT (reset 17 / IRQ 5) did not match the Seeed HAT tested here;
 these pins were measured on the hardware.
 
-## Unattended install (preseed)
+## Preseed reference
 
 | Question | Values |
 |---|---|
