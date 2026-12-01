@@ -3,7 +3,7 @@
 echo "== module";  lsmod | grep -E '^morse ' || echo "morse NOT loaded"
 echo "== dkms";    dkms status -m morse 2>/dev/null
 echo "== options"; cat /etc/modprobe.d/morse.conf 2>/dev/null | grep -v '^#' || echo "no /etc/modprobe.d/morse.conf (run: sudo halow-setup board ...)"
-echo "== overlay"; find /proc/device-tree -name 'mm6108@0' 2>/dev/null | grep . || echo "overlay node not found (reboot after install?)"
+echo "== overlay"; find /sys/firmware/devicetree/base -name 'mm6108@0' 2>/dev/null | grep . || echo "overlay node not found (reboot after install?)"
 echo "== dmesg";   dmesg 2>/dev/null | grep -iE 'morse|mm6108' | tail -20 || echo "(run with sudo to read dmesg)"
 echo "== interface"
 i=$(/usr/libexec/morse-halow-rpi/halow-run iface 2>/dev/null) && { ip -br addr show dev "$i"; morse_cli -i "$i" version 2>/dev/null | head -3; } || echo "no Morse interface"

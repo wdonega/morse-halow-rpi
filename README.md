@@ -24,6 +24,10 @@ sudo halow-setup sta --password ... # on the other Pi
 Link between the two: US channel 38 (921 MHz, 2 MHz wide), WPA3-SAE, with antennas on both boards.
 0% ping loss (about 35 ms average), about 3.5 Mbit/s iperf3 each way, signal about -35 dBm at short range.
 
+Package lifecycle tested on both Pis: fresh install on a clean system, `apt purge` (removes the
+`config.txt` block, DKMS module, firmware and `/etc/halow`), upgrade with the link up, and reboots
+(the AP comes back and the station reconnects without help).
+
 Not yet tested, but expected to work: the Heltec board on a Pi 4/400, and the Seeed board on a Pi 5
 (it was only tried there before the right pin map was known).
 
