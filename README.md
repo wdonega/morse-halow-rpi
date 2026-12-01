@@ -46,7 +46,7 @@ Change anything later with `sudo dpkg-reconfigure morse-halow-rpi` or `halow-set
 |---|---|---|---|
 | Raspberry Pi 5 (RP1 SPI) | Raspberry Pi OS trixie, 6.18 `rpi-2712` | Heltec HT-HC01P V2 | works, used as AP |
 | Raspberry Pi 400 | Raspberry Pi OS trixie, 6.18 `rpi-v8` | Seeed Wio-WM6108 on WM1302 Pi HAT | works, used as STA |
-| Orange Pi 4 Pro (Allwinner A733) | Orange Pi 1.1.0 trixie, vendor 6.6.98 `sun60iw2` | Seeed Wio-WM6108 on WM1302 Pi HAT | works, used as STA |
+| Orange Pi 4 Pro (Allwinner A733) | Orange Pi 1.1.0 trixie, vendor 6.6.98 `sun60iw2` | Heltec HT-HC01P V2 | works, used as STA |
 
 Link tests: Pi 5 as AP, WPA3-SAE, small strip antennas 70 cm apart, signal -23 to -31 dBm, iperf3 TCP:
 
