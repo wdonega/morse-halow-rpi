@@ -42,3 +42,13 @@ Type: string
 Default:
 Description: IPv4 address of this Pi on the HaLow network (CIDR):
  Leave empty for 10.42.0.1/24 on an access point or 10.42.0.2/24 on a station.
+
+Template: morse-halow-rpi/width
+Type: select
+Choices: 4, 2, 8
+Default: 4
+Description: Channel width of the access point, in MHz:
+ 4 = channel 40 (922 MHz), the fastest in our tests.
+ 2 = channel 38 (921 MHz), longest range.
+ 8 = channel 44 (924 MHz); on SPI boards it is no faster than 4 MHz.
+ Stations follow the access point, so this is only asked for an access point.

@@ -16,9 +16,11 @@ Usage:
         hc01p  = Heltec HT-HC01P V2 (BCF downloaded from Heltec)
         wm6108 = Seeed Wio-WM6108 / Quectel FGH100M-H
         FILE.bin = any other BCF (copied to $FW)
-  halow-setup ap  [--ssid SSID] [--password PASS] [--address CIDR]
+  halow-setup ap  [--ssid SSID] [--password PASS] [--address CIDR] [--width 2|4|8]
         Run as access point (default SSID "halow", address 10.42.0.1/24,
-        random password printed at the end).
+        random password printed at the end). --width is the channel width in MHz
+        (US: 2 = ch 38/921 MHz, 4 = ch 40/922 MHz (default), 8 = ch 44/924 MHz).
+        Stations follow the access point; they need no width.
   halow-setup sta --password PASS [--ssid SSID] [--address CIDR]
         Run as station (default address 10.42.0.2/24).
   halow-setup password Print the network password.
@@ -81,12 +83,13 @@ CONF
 }
 
 parse_role_args() {
-	SSID=halow PASS="" ADDR=""
+	SSID=halow PASS="" ADDR="" WIDTH=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--ssid) SSID=$2; shift 2 ;;
 		--password) PASS=$2; shift 2 ;;
 		--address) ADDR=$2; shift 2 ;;
+		--width) WIDTH=$2; shift 2 ;;
 		*) usage; exit 1 ;;
 		esac
 	done
@@ -108,7 +111,15 @@ cmd_ap() {
 	[ -n "$PASS" ] || PASS=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 	[ ${#PASS} -ge 8 ] || die "password must have at least 8 characters"
 	local country; country=$(get_conf COUNTRY US)
-	[ "$country" = US ] || echo "Warning: only US channel 38 (921 MHz) has been tested; check the channel for $country." >&2
+	WIDTH=${WIDTH:-$(get_conf WIDTH 4)}; WIDTH=${WIDTH%MHz}
+	local chan opclass
+	case "$WIDTH" in	# US S1G channels: frequency = 902 + 0.5 * channel MHz
+	2) chan=38 opclass=69 ;;	# 921 MHz
+	4) chan=40 opclass=70 ;;	# 922 MHz (920-924)
+	8) chan=44 opclass=71 ;;	# 924 MHz (920-928)
+	*) die "--width must be 2, 4 or 8" ;;
+	esac
+	[ "$country" = US ] || echo "Warning: only US channels 38/40/44 (920-928 MHz) have been tested; check the channel for $country." >&2
 	install -d -m755 "$ETC"
 	umask 077
 	cat > "$ETC/hostapd.conf" <<CONF
@@ -117,9 +128,9 @@ ctrl_interface=/var/run/hostapd_s1g
 ssid=$SSID
 country_code=$country
 hw_mode=a
-# S1G channel 38 = 921 MHz, 2 MHz wide (US op class 69); inside the 915-928 MHz band.
-channel=38
-op_class=69
+# S1G channel $chan, $WIDTH MHz wide (US op class $opclass); inside the 915-928 MHz band.
+channel=$chan
+op_class=$opclass
 ieee80211ah=1
 s1g_prim_chwidth=1
 s1g_prim_1mhz_chan_index=0
@@ -133,9 +144,9 @@ ieee80211w=2
 sae_pwe=1
 sae_password=$PASS
 CONF
-	set_conf ADDRESS "${ADDR:-10.42.0.1/24}"
+	set_conf ADDRESS "${ADDR:-10.42.0.1/24}"; set_conf WIDTH "$WIDTH"
 	enable_role ap
-	echo "Access point '$SSID' up, address ${ADDR:-10.42.0.1/24}."
+	echo "Access point '$SSID' up, $WIDTH MHz on channel $chan, address ${ADDR:-10.42.0.1/24}."
 	echo "On the other Pi run:"
 	echo "  sudo halow-setup sta --ssid '$SSID' --password '$PASS'"
 }
@@ -183,6 +194,7 @@ cmd_status() {
 	echo "Board:   $(get_conf BOARD 'not set (run: halow-setup board ...)')"
 	echo "Country: $(get_conf COUNTRY US)"
 	echo "Role:    $(get_conf ROLE none)"
+	[ "$(get_conf ROLE none)" != ap ] || echo "Width:   $(get_conf WIDTH 2) MHz"
 	local i; i=$(/usr/libexec/$NAME/halow-run iface 2>/dev/null || true)
 	if [ -z "$i" ]; then echo "Interface: none (driver not loaded? see: sudo halow-check)"; return; fi
 	echo "Interface: $i"

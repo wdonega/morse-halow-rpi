@@ -1,0 +1,42 @@
+// Morse Micro MM6108 HaLow HAT on the Orange Pi 4 Pro (Allwinner A733) 40-pin header.
+// Same physical pins as on the Raspberry Pi: SPI3 on 19/21/23, CS0 pin 24 (PE12),
+// reset pin 29 (PD0), SPI IRQ pin 22 (PD23, active low).
+// No pinctrl group for PD23: sunxi pinctrl is strict and the driver requests it as a GPIO.
+// Installed by the package when /boot/orangepiEnv.txt (or armbianEnv.txt) has fdtfile=.../<this file name>.dtb:
+// /boot/overlay-user/morse-mm6108-spi.dtbo plus "user_overlays=morse-mm6108-spi".
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@1 {
+		target = <&spi3>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			mm6108: mm6108@0 {
+				compatible = "morse,mm610x-spi";
+				reg = <0>;
+				reset-gpios = <&pio 3 0 0>;		/* PD0 */
+				spi-irq-gpios = <&pio 3 23 0>;	/* PD23 */
+				spi-max-frequency = <25000000>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@2 {
+		target-path = "/soc@3000000/spi@2543000/spidev@0";
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@3 {
+		target-path = "/soc@3000000/spi@2543000/spidev@1";
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+};

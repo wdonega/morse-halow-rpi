@@ -67,6 +67,11 @@ sed "s/@DRIVER_VERSION@/$DRIVER_VERSION/" "$ROOT/debian/dkms.conf" > "$DSRC/dkms
 
 # device tree overlay
 dtc -@ -q -I dts -O dtb -o "$PKG/usr/share/$NAME/morse-mm6108-spi.dtbo" "$ROOT/overlay/morse-mm6108-spi.dts"
+# other boards: one overlay per base device tree, named after it (fdtfile= in orangepiEnv/armbianEnv.txt)
+install -d "$PKG/usr/share/$NAME/boards"
+for d in "$ROOT"/overlay/boards/*.dts; do
+	dtc -@ -q -I dts -O dtb -o "$PKG/usr/share/$NAME/boards/$(basename "${d%.dts}").dtbo" "$d"
+done
 
 # firmware and BCFs, unmodified, with their licenses (Morse Micro binary distribution license)
 FWS=$SRC/morse-firmware

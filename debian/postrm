@@ -10,6 +10,11 @@ remove|purge)
 		echo "morse-halow-rpi: SPI overlay removed from $CFG."
 	fi
 	rm -f "$(dirname "$CFG")/overlays/morse-mm6108-spi.dtbo"
+	for ENV in /boot/orangepiEnv.txt /boot/armbianEnv.txt; do
+		[ -f "$ENV" ] || continue
+		sed -i -e '/^user_overlays=/{s/\bmorse-mm6108-spi\b//;s/  */ /g;s/= /=/;s/ $//}' -e '/^user_overlays=$/d' "$ENV"
+		rm -f /boot/overlay-user/morse-mm6108-spi.dtbo
+	done
 	systemctl daemon-reload >/dev/null 2>&1 || true
 	;;
 esac

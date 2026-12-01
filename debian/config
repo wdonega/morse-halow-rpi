@@ -14,6 +14,7 @@ if [ -f "$CONF" ]; then
 	r=$(val ROLE); case "$r" in ap|sta|none) db_set $Q/role "$r" ;; esac
 	c=$(val COUNTRY); [ -z "$c" ] || db_set $Q/country "$c"
 	a=$(val ADDRESS); [ -z "$a" ] || db_set $Q/address "$a"
+	w=$(val WIDTH); case "$w" in 2|4|8) db_set $Q/width "$w" ;; esac
 	s=$(sed -n 's/^ssid=//p; s/^[[:space:]]*ssid="\(.*\)"$/\1/p' /etc/halow/hostapd.conf /etc/halow/wpa_supplicant.conf 2>/dev/null | head -1)
 	[ -z "$s" ] || db_set $Q/ssid "$s"
 fi
@@ -29,11 +30,12 @@ fi
 
 db_input high $Q/role || true
 db_go || true
-db_get $Q/role
-if [ "$RET" != none ]; then
+db_get $Q/role; ROLE=$RET
+if [ "$ROLE" != none ]; then
 	db_input high $Q/ssid || true
 	db_input high $Q/password || true
 	db_input medium $Q/address || true
+	[ "$ROLE" != ap ] || db_input medium $Q/width || true
 	db_go || true
 fi
 exit 0

@@ -9,7 +9,8 @@ such as the **Heltec HT-HC01P** and the **Seeed Studio Wio-WM6108 (WM1302 Pi HAT
 
 No custom image and no kernel rebuild: one `.deb` installs the patched driver (DKMS), firmware,
 device tree overlay and the S1G builds of `hostapd` / `wpa_supplicant`, and sets the Pi up as a
-HaLow **access point** or **station**. Tested on a Raspberry Pi 5 and a Raspberry Pi 400 with kernel 6.18.
+HaLow **access point** or **station**. Tested on a Raspberry Pi 5 and a Raspberry Pi 400 with kernel 6.18,
+and on an **Orange Pi 4 Pro** (Allwinner A733) with its vendor kernel.
 
 ## Install
 
@@ -45,9 +46,19 @@ Change anything later with `sudo dpkg-reconfigure morse-halow-rpi` or `halow-set
 |---|---|---|---|
 | Raspberry Pi 5 (RP1 SPI) | Raspberry Pi OS trixie, 6.18 `rpi-2712` | Heltec HT-HC01P V2 | works, used as AP |
 | Raspberry Pi 400 | Raspberry Pi OS trixie, 6.18 `rpi-v8` | Seeed Wio-WM6108 on WM1302 Pi HAT | works, used as STA |
+| Orange Pi 4 Pro (Allwinner A733) | Orange Pi 1.1.0 trixie, vendor 6.6.98 `sun60iw2` | Seeed Wio-WM6108 on WM1302 Pi HAT | works, used as STA |
 
-Link between the two: US channel 38 (921 MHz, 2 MHz wide), WPA3-SAE, with antennas on both boards.
-0% ping loss (about 35 ms average), about 3.5 Mbit/s iperf3 each way, signal about -35 dBm at short range.
+Link tests: Pi 5 as AP, WPA3-SAE, small strip antennas 70 cm apart, signal -23 to -31 dBm, iperf3 TCP:
+
+| Width (US channel) | Station | Up / down (Mbit/s) | Ping |
+|---|---|---|---|
+| 2 MHz (ch 38, 921 MHz) | Pi 400 | 2.9 / 4.0 | 22 ms |
+| **4 MHz (ch 40, 922 MHz), default** | Pi 400 | 8.6 / 8.7 | 5 ms |
+| 4 MHz (ch 40, 922 MHz) | Orange Pi 4 Pro | 10.0 / 10.0 | 5 ms |
+| 8 MHz (ch 44, 924 MHz) | Pi 400 | 7.0 / 7.1 | 3-7 ms |
+
+8 MHz is no faster than 4 MHz: the SPI bus (25 MHz) is the limit, not the radio. Clocks above 25 MHz give
+`cmd53_write` errors on these boards.
 
 Install paths tested on both Pis: interactive install (debconf questions), unattended install from a
 preseed file, upgrade with no questions, and both Pis rebooting at the same time.
@@ -66,6 +77,10 @@ Not yet tested, but expected to work: the Heltec board on a Pi 4/400, and the Se
 - **Other wiring**: edit `overlay/morse-mm6108-spi.dts` (pins) and rebuild.
 - **Raspberry Pi 3, 4, Zero 2 W, CM4/CM5** on a **64-bit** Raspberry Pi OS (bookworm or trixie).
   The overlay uses generic labels and the driver patch is not Pi 5 specific.
+- **Other 40-pin boards** (Orange Pi, Radxa, Armbian images): the HAT works where the header carries an SPI
+  bus on pins 19/21/23/24 and two free GPIOs on pins 22 and 29. Each board needs its own overlay in
+  `overlay/boards/`, named after its base device tree (the `fdtfile=` in `orangepiEnv.txt` or
+  `armbianEnv.txt`); see [Orange Pi 4 Pro](#orange-pi-4-pro) for an example. Pull requests welcome.
 
 ### Not supported
 
@@ -74,14 +89,29 @@ Not yet tested, but expected to work: the Heltec board on a Pi 4/400, and the Se
   was tested with it.
 - HaLow chips from other vendors (e.g. Newracom NRC7292/NRC7394): different driver.
 
+## Orange Pi 4 Pro
+
+Same install as on a Pi; the package finds `/boot/orangepiEnv.txt` and adds its overlay
+(`overlay/boards/sun60i-a733-orangepi-4-pro.dts`) to `user_overlays=`. The Orange Pi image ships the kernel
+headers as a file, so install them first:
+
+```sh
+sudo dpkg -i /opt/linux-headers-*.deb
+sudo apt install ./morse-halow-rpi_arm64.deb
+sudo reboot
+```
+
+Its vendor kernel is built without `CONFIG_CRC7`; patch 3 below builds CRC7 into the driver.
+The HaLow interface becomes `wlan0` there (the onboard Wi-Fi is `wlan1`); the package does not care.
+
 ## Pins
 
-| Signal | BCM GPIO | Header pin |
-|---|---|---|
-| SPI MOSI / MISO / SCLK | 10 / 9 / 11 | 19 / 21 / 23 |
-| CS (CE0, driven as GPIO) | 8 | 24 |
-| Reset | 5 | 29 |
-| SPI IRQ (active low) | 25 | 22 |
+| Signal | Header pin | Raspberry Pi (BCM) | Orange Pi 4 Pro |
+|---|---|---|---|
+| SPI MOSI / MISO / SCLK | 19 / 21 / 23 | GPIO 10 / 9 / 11 | SPI3: PE2 / PE3 / PE1 |
+| CS | 24 | GPIO 8 (CE0, driven as GPIO) | PE12 (SPI3 CS0, hardware) |
+| Reset | 29 | GPIO 5 | PD0 |
+| SPI IRQ (active low) | 22 | GPIO 25 | PD23 |
 
 `power-gpios` (wake on GPIO3, busy on GPIO7) is not used: GPIO3 is I2C1 SCL and is often taken
 (e.g. by an Argon case fan). The driver then runs without hardware power save.
@@ -98,6 +128,7 @@ these pins were measured on the hardware.
 | `morse-halow-rpi/ssid` | network name, default `halow` |
 | `morse-halow-rpi/password` | WPA3-SAE password, 8+ characters; empty on an AP = generate one |
 | `morse-halow-rpi/address` | IPv4 CIDR; empty = `10.42.0.1/24` (AP) or `10.42.0.2/24` (station) |
+| `morse-halow-rpi/width` | AP channel width in MHz: `4` (default), `2`, `8` |
 
 The board cannot be detected: the tested modules leave the board type in OTP unset and the HATs have no
 ID EEPROM. Questions are asked only on a fresh install or `dpkg-reconfigure`; upgrades keep the current
@@ -111,7 +142,7 @@ setup. The password is not kept in the debconf database, only in `/etc/halow` (m
 | `halow-setup board hc01p [COUNTRY]` | Heltec HT-HC01P; downloads its BCF from Heltec (checksum pinned) |
 | `halow-setup board wm6108 [COUNTRY]` | Seeed Wio-WM6108 / Quectel FGH100M-H |
 | `halow-setup board FILE.bin [COUNTRY]` | any other BCF |
-| `halow-setup ap [--ssid S] [--password P] [--address CIDR]` | access point, default `halow`, `10.42.0.1/24`; keeps the current password, or generates one |
+| `halow-setup ap [--ssid S] [--password P] [--address CIDR] [--width 2\|4\|8]` | access point, default `halow`, `10.42.0.1/24`, 4 MHz; keeps the current password, or generates one |
 | `halow-setup sta [--password P] [--ssid S] [--address CIDR]` | station, default `10.42.0.2/24`; keeps the current password |
 | `halow-setup password` | print the network password |
 | `halow-setup off` / `status` | stop the service / show board, role, link |
@@ -121,8 +152,9 @@ The role survives reboots (`halow-ap.service` or `halow-sta.service`). Files liv
 The HaLow interface is found by driver, so its name (`wlan0`, `wlan1`, ...) does not matter, and
 NetworkManager is told to leave it alone (`driver:morse_spi`).
 
-COUNTRY must exist in the board's BCF (default `US`). Only US channel 38 has been tested. In Brazil it
-falls inside the 915-928 MHz band; check your local rules before transmitting.
+Stations follow the access point's channel and width. COUNTRY must exist in the board's BCF (default `US`).
+Only US channels 38, 40 and 44 (920-928 MHz) have been tested. In Brazil they fall inside the 915-928 MHz
+band; check your local rules before transmitting.
 
 ## What the package changes
 
@@ -135,12 +167,14 @@ falls inside the 915-928 MHz band; check your local rules before transmitting.
   dtoverlay=morse-mm6108-spi
   # <<< morse-halow-rpi
   ```
+- On Orange Pi / Armbian images: copies the board's overlay to `/boot/overlay-user/morse-mm6108-spi.dtbo`
+  and adds it to `user_overlays=` (backup in `*Env.txt.bak-morse-halow`); removing the package removes both.
 - Writes `/etc/modprobe.d/morse.conf` when you run `halow-setup board`.
 
 ## Driver patches
 
-The package applies two patches to Morse Micro's `morse_driver` (`patches/morse_driver/`),
-submitted upstream in [MorseMicro/morse_driver#21](https://github.com/MorseMicro/morse_driver/pull/21):
+The package applies three patches to Morse Micro's `morse_driver` (`patches/morse_driver/`).
+The first two are submitted upstream in [MorseMicro/morse_driver#21](https://github.com/MorseMicro/morse_driver/pull/21):
 
 1. **GPIO chip select during init.** On kernels >= 6.4 `SPI_CS_HIGH` is ignored for GPIO chip selects, so
    the chip's SPI-mode training burst goes out with CS asserted. Every response then arrives two bits off
@@ -149,6 +183,9 @@ submitted upstream in [MorseMicro/morse_driver#21](https://github.com/MorseMicro
    [#16](https://github.com/MorseMicro/morse_driver/pull/16) fixes the same symptom differently, tested on a Pi 4.
 2. **`ignore_user_regdom` parameter.** Keeps the `country` module parameter when the host sets another
    regulatory domain (e.g. `cfg80211.ieee80211_regdom=BR` for the onboard Wi-Fi) that the BCF lacks.
+3. **CRC7 fallback.** Some vendor kernels (Orange Pi 4 Pro) are built without `CONFIG_CRC7`, and the module
+   fails to link (`crc7_be` undefined). The patch builds the same table and function into the driver,
+   only when the kernel lacks them.
 
 ## Troubleshooting
 

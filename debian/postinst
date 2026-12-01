@@ -21,12 +21,20 @@ for b in /lib/modules/*/build; do
 	dkms install -m morse -v "$VER" -k "$k" || echo "morse: DKMS build failed for $k" >&2
 done
 if [ ! -d "/lib/modules/$(uname -r)/build" ]; then
-	echo "morse: no headers for the running kernel. Run: sudo apt install linux-headers-$(uname -r)" >&2
+	h=$(ls /opt/linux-headers-*.deb 2>/dev/null | head -1)	# Orange Pi images ship them here
+	if [ -n "$h" ]; then
+		echo "morse: no headers for the running kernel. Run: sudo dpkg -i $h" >&2
+	else
+		echo "morse: no headers for the running kernel. Run: sudo apt install linux-headers-$(uname -r)" >&2
+	fi
 	echo "       then: sudo dpkg-reconfigure morse-halow-rpi" >&2
 fi
 
 # --- device tree overlay -------------------------------------------------------------
+# Raspberry Pi: config.txt. Orange Pi / Armbian: user_overlays in orangepiEnv.txt or armbianEnv.txt,
+# with the board's own overlay from $SHARE/boards/, picked by the fdtfile= name.
 CFG=/boot/firmware/config.txt; [ -f "$CFG" ] || CFG=/boot/config.txt
+ENV=/boot/orangepiEnv.txt; [ -f "$ENV" ] || ENV=/boot/armbianEnv.txt
 if [ -f "$CFG" ]; then
 	install -m644 "$SHARE/morse-mm6108-spi.dtbo" "$(dirname "$CFG")/overlays/"
 	if ! grep -qxF "$BEGIN" "$CFG"; then
@@ -35,6 +43,24 @@ if [ -f "$CFG" ]; then
 		printf '\n%s\n[all]\ndtparam=spi=on\ndtoverlay=morse-mm6108-spi\n%s\n' "$BEGIN" "$END" >> "$CFG"
 		touch /run/reboot-required 2>/dev/null || true
 		echo "morse-halow-rpi: SPI overlay added to $CFG (backup: $CFG.bak-morse-halow). Reboot to load it."
+	fi
+elif [ -f "$ENV" ]; then
+	dt=$(sed -n 's/^fdtfile=//p' "$ENV" | tail -1); dt=$(basename "${dt%.dtb}")
+	if [ -n "$dt" ] && [ -f "$SHARE/boards/$dt.dtbo" ]; then
+		install -d /boot/overlay-user
+		install -m644 "$SHARE/boards/$dt.dtbo" /boot/overlay-user/morse-mm6108-spi.dtbo
+		if ! grep -q '^user_overlays=.*\bmorse-mm6108-spi\b' "$ENV"; then
+			[ -f "$ENV.bak-morse-halow" ] || cp "$ENV" "$ENV.bak-morse-halow"
+			if grep -q '^user_overlays=' "$ENV"; then
+				sed -i 's/^user_overlays=\(.*\)$/user_overlays=\1 morse-mm6108-spi/; s/^user_overlays= /user_overlays=/' "$ENV"
+			else
+				echo 'user_overlays=morse-mm6108-spi' >> "$ENV"
+			fi
+			touch /run/reboot-required 2>/dev/null || true
+			echo "morse-halow-rpi: HaLow overlay for $dt added to $ENV (backup: $ENV.bak-morse-halow). Reboot to load it."
+		fi
+	else
+		echo "morse-halow-rpi: no HaLow overlay for this board (${dt:-fdtfile not set}). Supported: $(ls "$SHARE/boards" | sed 's/\.dtbo$//' | tr '\n' ' ')" >&2
 	fi
 else
 	echo "morse-halow-rpi: config.txt not found; add 'dtparam=spi=on' and 'dtoverlay=morse-mm6108-spi' by hand." >&2
@@ -51,11 +77,12 @@ done
 # Only on a fresh install or dpkg-reconfigure: upgrades keep what halow-setup configured.
 # Preseed files easily carry extra spaces (debconf-set-selections keeps them).
 trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
-apply_role() { # role ssid password address
-	r=$1; s=$2; p=$3; a=$4
+apply_role() { # role ssid password address width
+	r=$1; s=$2; p=$3; a=$4; w=$5
 	set -- "$r" --ssid "$s"
 	[ -z "$p" ] || set -- "$@" --password "$p"
 	[ -z "$a" ] || set -- "$@" --address "$a"
+	[ "$r" != ap ] || [ -z "$w" ] || set -- "$@" --width "$w"
 	halow-setup "$@"
 }
 if [ -z "${2:-}" ] || [ -n "${DEBCONF_RECONFIGURE:-}" ]; then
@@ -72,7 +99,9 @@ if [ -z "${2:-}" ] || [ -n "${DEBCONF_RECONFIGURE:-}" ]; then
 		db_get morse-halow-rpi/ssid; SSID=$(trim "$RET"); SSID=${SSID:-halow}
 		db_get morse-halow-rpi/password; PASS=$(trim "$RET")
 		db_get morse-halow-rpi/address; ADDR=$(trim "$RET")
-		apply_role "$ROLE" "$SSID" "$PASS" "$ADDR" \
+		db_get morse-halow-rpi/width; WIDTH=$(trim "$RET")
+		case "$WIDTH" in 2|4|8) ;; *) WIDTH=4 ;; esac
+		apply_role "$ROLE" "$SSID" "$PASS" "$ADDR" "$WIDTH" \
 			|| echo "morse-halow-rpi: $ROLE setup failed; run: sudo halow-setup $ROLE --ssid ... --password ..."
 	elif [ "$ROLE" = none ] && [ -n "${DEBCONF_RECONFIGURE:-}" ]; then
 		halow-setup off || true
