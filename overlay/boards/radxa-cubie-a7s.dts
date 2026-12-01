@@ -1,0 +1,50 @@
+// Morse Micro MM6108 HaLow HAT on the Radxa Cubie A7S (Allwinner A733) 30-pin header.
+// Pins 1-30 match the Raspberry Pi header, so a 40-pin HAT fits with pins 31-40 hanging off.
+// SPI1 on 19/21/23 (PD12/PD13/PD11), CS0 pin 24 (PD10, hardware), reset pin 29 (PB2),
+// SPI IRQ pin 22 (PL5 on r_pio, active low).
+// The base device tree has no pin group for SPI1, so this overlay adds one (as Radxa's spidev overlay does).
+// No pinctrl group for the IRQ pin: sunxi pinctrl is strict and the driver requests it as a GPIO.
+// Installed by the package on Radxa images (/boot/dtbo + u-boot-update) when the board's
+// compatible is radxa,cubie-a7s.
+// SPI at 20 MHz: 25 MHz fails at probe (CMD63 -71) on this board; 15 and 20 MHz were tested.
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target = <&pio>;
+		__overlay__ {
+			morse_spi1_pins: morse-spi1-pins {
+				pins = "PD10", "PD11", "PD12", "PD13";
+				function = "spi1";
+				drive-strength = <10>;
+			};
+			morse_spi1_sleep: morse-spi1-sleep {
+				pins = "PD11", "PD12", "PD13";
+				function = "gpio_in";
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&spi1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clock-frequency = <50000000>;
+			pinctrl-names = "default", "sleep";
+			pinctrl-0 = <&morse_spi1_pins>;
+			pinctrl-1 = <&morse_spi1_sleep>;
+			status = "okay";
+
+			mm6108: mm6108@0 {
+				compatible = "morse,mm610x-spi";
+				reg = <0>;
+				reset-gpios = <&pio 1 2 0>;		/* PB2 */
+				spi-irq-gpios = <&r_pio 0 5 0>;	/* PL5 */
+				spi-max-frequency = <20000000>;
+				status = "okay";
+			};
+		};
+	};
+};

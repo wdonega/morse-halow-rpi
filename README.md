@@ -10,7 +10,7 @@ such as the **Heltec HT-HC01P** and the **Seeed Studio Wio-WM6108 (WM1302 Pi HAT
 No custom image and no kernel rebuild: one `.deb` installs the patched driver (DKMS), firmware,
 device tree overlay and the S1G builds of `hostapd` / `wpa_supplicant`, and sets the Pi up as a
 HaLow **access point** or **station**. Tested on a Raspberry Pi 5 and a Raspberry Pi 400 with kernel 6.18,
-and on an **Orange Pi 4 Pro** (Allwinner A733) with its vendor kernel.
+and on an **Orange Pi 4 Pro** and a **Radxa Cubie A7S** (both Allwinner A733) with their vendor kernels.
 
 ## Install
 
@@ -22,6 +22,14 @@ sudo reboot
 
 The install asks for the board, the role (access point or station), the network name and password.
 After the reboot the Pi is on the HaLow network.
+
+Pick the `.deb` for the Debian release your image is based on (`cat /etc/debian_version`):
+
+| Image | File |
+|---|---|
+| Debian 13 trixie (current Raspberry Pi OS, Orange Pi 1.1.x) | `morse-halow-rpi_arm64.deb` |
+| Debian 12 bookworm (older Raspberry Pi OS, Armbian) | `morse-halow-rpi_bookworm_arm64.deb` |
+| Debian 11 bullseye (Radxa Cubie images) | `morse-halow-rpi_bullseye_arm64.deb` |
 
 ### Unattended (no questions)
 
@@ -47,6 +55,7 @@ Change anything later with `sudo dpkg-reconfigure morse-halow-rpi` or `halow-set
 | Raspberry Pi 5 (RP1 SPI) | Raspberry Pi OS trixie, 6.18 `rpi-2712` | Heltec HT-HC01P V2 | works, used as AP |
 | Raspberry Pi 400 | Raspberry Pi OS trixie, 6.18 `rpi-v8` | Seeed Wio-WM6108 on WM1302 Pi HAT | works, used as STA |
 | Orange Pi 4 Pro (Allwinner A733) | Orange Pi 1.1.0 trixie, vendor 6.6.98 `sun60iw2` | Heltec HT-HC01P V2 | works, used as STA |
+| Radxa Cubie A7S (Allwinner A733, 30-pin header) | Radxa Debian 11 bullseye, vendor 5.15.147 `a733` | Heltec HT-HC01P V2 | works, used as STA, SPI at 20 MHz |
 
 Link tests: Pi 5 as AP, WPA3-SAE, small strip antennas 70 cm apart, signal -23 to -31 dBm, iperf3 TCP:
 
@@ -54,11 +63,13 @@ Link tests: Pi 5 as AP, WPA3-SAE, small strip antennas 70 cm apart, signal -23 t
 |---|---|---|---|
 | 2 MHz (ch 38, 921 MHz) | Pi 400 | 2.9 / 4.0 | 22 ms |
 | **4 MHz (ch 40, 922 MHz), default** | Pi 400 | 8.6 / 8.7 | 5 ms |
-| 4 MHz (ch 40, 922 MHz) | Orange Pi 4 Pro | 10.0 / 10.0 | 5 ms |
+| 4 MHz (ch 40, 922 MHz) | Orange Pi 4 Pro | 10.0 / 10.0 | 4 ms |
+| 4 MHz (ch 40, 922 MHz) | Radxa Cubie A7S (SPI 20 MHz) | 7.3 / 7.1 | 4 ms |
 | 8 MHz (ch 44, 924 MHz) | Pi 400 | 7.0 / 7.1 | 3-7 ms |
 
-8 MHz is no faster than 4 MHz: the SPI bus (25 MHz) is the limit, not the radio. Clocks above 25 MHz give
-`cmd53_write` errors on these boards.
+8 MHz is no faster than 4 MHz: the SPI bus is the limit, not the radio. The clock is set per board in its
+overlay: 25 MHz on the Raspberry Pi and Orange Pi (higher gives `cmd53_write` errors), 20 MHz on the Cubie A7S
+(25 MHz fails at probe).
 
 Install paths tested on both Pis: interactive install (debconf questions), unattended install from a
 preseed file, upgrade with no questions, and both Pis rebooting at the same time.
@@ -104,14 +115,28 @@ sudo reboot
 Its vendor kernel is built without `CONFIG_CRC7`; patch 3 below builds CRC7 into the driver.
 The HaLow interface becomes `wlan0` there (the onboard Wi-Fi is `wlan1`); the package does not care.
 
+## Radxa Cubie A7S
+
+Its header has 30 pins, laid out like pins 1-30 of the Raspberry Pi header, and every pin the HAT uses is
+there: the HAT fits with its last 10 pins hanging off the edge. Install the `bullseye` package; the
+package copies the overlay (`overlay/boards/radxa-cubie-a7s.dts`) to `/boot/dtbo` and runs `u-boot-update`.
+
+Radxa's Debian 11 image points at `deb.debian.org/debian-security`, which no longer serves bullseye.
+If `apt` fails with 404 errors, switch it to the archive first:
+
+```sh
+sudo sed -i 's|https://deb.debian.org/debian-security|http://archive.debian.org/debian-security|' /etc/apt/sources.list.d/*.list
+sudo apt update
+```
+
 ## Pins
 
-| Signal | Header pin | Raspberry Pi (BCM) | Orange Pi 4 Pro |
-|---|---|---|---|
-| SPI MOSI / MISO / SCLK | 19 / 21 / 23 | GPIO 10 / 9 / 11 | SPI3: PE2 / PE3 / PE1 |
-| CS | 24 | GPIO 8 (CE0, driven as GPIO) | PE12 (SPI3 CS0, hardware) |
-| Reset | 29 | GPIO 5 | PD0 |
-| SPI IRQ (active low) | 22 | GPIO 25 | PD23 |
+| Signal | Header pin | Raspberry Pi (BCM) | Orange Pi 4 Pro | Radxa Cubie A7S |
+|---|---|---|---|---|
+| SPI MOSI / MISO / SCLK | 19 / 21 / 23 | GPIO 10 / 9 / 11 | SPI3: PE2 / PE3 / PE1 | SPI1: PD12 / PD13 / PD11 |
+| CS | 24 | GPIO 8 (CE0, driven as GPIO) | PE12 (SPI3 CS0, hardware) | PD10 (SPI1 CS0, hardware) |
+| Reset | 29 | GPIO 5 | PD0 | PB2 |
+| SPI IRQ (active low) | 22 | GPIO 25 | PD23 | PL5 |
 
 `power-gpios` (wake on GPIO3, busy on GPIO7) is not used: GPIO3 is I2C1 SCL and is often taken
 (e.g. by an Argon case fan). The driver then runs without hardware power save.
@@ -191,17 +216,21 @@ The first two are submitted upstream in [MorseMicro/morse_driver#21](https://git
 
 - **Only `RX signal field error` in dmesg and the station keeps scanning:** antennas. Neither side hears
   anything without them. Power off before connecting them.
-- **`cmd53_write` errors:** the SPI clock is too fast; the package uses 25 MHz (`spi_clock_speed`).
+- **`cmd53_write` errors or CMD63 `-71` on a new board:** the SPI clock is too fast. Try a lower one with
+  `options morse ... spi_clock_speed=20000000` in `/etc/modprobe.d/morse.conf`, then lower `spi-max-frequency`
+  in the board's overlay.
 - **`Country code XX not found in BCF`:** pick a country the BCF has (`halow-setup board <board> US`).
-- **CMD63 `-71` at probe:** the driver was not built from this package (unpatched).
+- **CMD63 `-71` at probe on a Raspberry Pi:** the driver was not built from this package (unpatched).
+- **`Firmware morse/mm6108.bin not found`:** the image does not merge `/usr`; the package links
+  `/lib/firmware/morse` to `/usr/lib/firmware/morse` (reinstall it if the link is missing).
 - **Power:** use the official supply. The boards brown out on weak ones.
 
 ## Building
 
 `build.sh` downloads the pinned upstream sources (`versions.env`), applies the patches, builds the
-userspace tools and produces `dist/morse-halow-rpi_<version>_arm64.deb`. It needs Debian or Raspberry Pi OS
-trixie on arm64 with the build dependencies listed at the top of the script. GitHub Actions builds it on
-every push and attaches the `.deb` to a release for every `v*` tag.
+userspace tools and produces `dist/morse-halow-rpi_<version>_arm64.deb`. It runs on arm64 Debian bullseye, bookworm or trixie
+(or an image based on one) with the build dependencies listed at the top of the script; the package then fits
+that release. GitHub Actions builds all three on every push and attaches them to a release for every `v*` tag.
 
 ## Licensing
 

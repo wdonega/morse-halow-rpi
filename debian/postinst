@@ -31,10 +31,25 @@ if [ ! -d "/lib/modules/$(uname -r)/build" ]; then
 fi
 
 # --- device tree overlay -------------------------------------------------------------
-# Raspberry Pi: config.txt. Orange Pi / Armbian: user_overlays in orangepiEnv.txt or armbianEnv.txt,
-# with the board's own overlay from $SHARE/boards/, picked by the fdtfile= name.
+# Raspberry Pi: config.txt. Other boards use their own overlay from $SHARE/boards/, named after the
+# fdtfile= in orangepiEnv.txt / armbianEnv.txt or after a device tree compatible ("radxa,cubie-a7s" ->
+# radxa-cubie-a7s). Orange Pi / Armbian: user_overlays=. Radxa: /boot/dtbo + u-boot-update.
 CFG=/boot/firmware/config.txt; [ -f "$CFG" ] || CFG=/boot/config.txt
 ENV=/boot/orangepiEnv.txt; [ -f "$ENV" ] || ENV=/boot/armbianEnv.txt
+board_dtbo() {
+	if [ -f "$ENV" ]; then
+		n=$(sed -n 's/^fdtfile=//p' "$ENV" | tail -1); n=$(basename "${n%.dtb}")
+		[ -n "$n" ] && [ -f "$SHARE/boards/$n.dtbo" ] && { echo "$SHARE/boards/$n.dtbo"; return; }
+	fi
+	for n in $(tr '\0' '\n' < /proc/device-tree/compatible 2>/dev/null | tr ',' '-'); do
+		[ -f "$SHARE/boards/$n.dtbo" ] && { echo "$SHARE/boards/$n.dtbo"; return; }
+	done
+	true
+}
+no_board_overlay() {
+	echo "morse-halow-rpi: no HaLow overlay for this board ($(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null))." >&2
+	echo "  Supported: $(ls "$SHARE/boards" | sed 's/\.dtbo$//' | tr '\n' ' ')" >&2
+}
 if [ -f "$CFG" ]; then
 	install -m644 "$SHARE/morse-mm6108-spi.dtbo" "$(dirname "$CFG")/overlays/"
 	if ! grep -qxF "$BEGIN" "$CFG"; then
@@ -45,10 +60,10 @@ if [ -f "$CFG" ]; then
 		echo "morse-halow-rpi: SPI overlay added to $CFG (backup: $CFG.bak-morse-halow). Reboot to load it."
 	fi
 elif [ -f "$ENV" ]; then
-	dt=$(sed -n 's/^fdtfile=//p' "$ENV" | tail -1); dt=$(basename "${dt%.dtb}")
-	if [ -n "$dt" ] && [ -f "$SHARE/boards/$dt.dtbo" ]; then
+	dtbo=$(board_dtbo)
+	if [ -n "$dtbo" ]; then
 		install -d /boot/overlay-user
-		install -m644 "$SHARE/boards/$dt.dtbo" /boot/overlay-user/morse-mm6108-spi.dtbo
+		install -m644 "$dtbo" /boot/overlay-user/morse-mm6108-spi.dtbo
 		if ! grep -q '^user_overlays=.*\bmorse-mm6108-spi\b' "$ENV"; then
 			[ -f "$ENV.bak-morse-halow" ] || cp "$ENV" "$ENV.bak-morse-halow"
 			if grep -q '^user_overlays=' "$ENV"; then
@@ -57,13 +72,35 @@ elif [ -f "$ENV" ]; then
 				echo 'user_overlays=morse-mm6108-spi' >> "$ENV"
 			fi
 			touch /run/reboot-required 2>/dev/null || true
-			echo "morse-halow-rpi: HaLow overlay for $dt added to $ENV (backup: $ENV.bak-morse-halow). Reboot to load it."
+			echo "morse-halow-rpi: HaLow overlay $(basename "$dtbo" .dtbo) added to $ENV (backup: $ENV.bak-morse-halow). Reboot to load it."
 		fi
 	else
-		echo "morse-halow-rpi: no HaLow overlay for this board (${dt:-fdtfile not set}). Supported: $(ls "$SHARE/boards" | sed 's/\.dtbo$//' | tr '\n' ' ')" >&2
+		no_board_overlay
+	fi
+elif [ -d /boot/dtbo ] && command -v u-boot-update >/dev/null; then
+	dtbo=$(board_dtbo)
+	if [ -n "$dtbo" ]; then
+		if ! cmp -s "$dtbo" /boot/dtbo/morse-mm6108-spi.dtbo; then
+			install -m644 "$dtbo" /boot/dtbo/morse-mm6108-spi.dtbo
+			u-boot-update >/dev/null 2>&1 || echo "morse-halow-rpi: u-boot-update failed; enable morse-mm6108-spi with rsetup." >&2
+			touch /run/reboot-required 2>/dev/null || true
+			echo "morse-halow-rpi: HaLow overlay $(basename "$dtbo" .dtbo) enabled in /boot/dtbo. Reboot to load it."
+		fi
+	else
+		no_board_overlay
 	fi
 else
 	echo "morse-halow-rpi: config.txt not found; add 'dtparam=spi=on' and 'dtoverlay=morse-mm6108-spi' by hand." >&2
+fi
+
+# --- firmware and module options -------------------------------------------------------
+# Images without merged /usr (e.g. Radxa Debian 11) only load firmware from /lib/firmware.
+if [ ! -L /lib ] && [ ! -e /lib/firmware/morse ]; then
+	ln -s /usr/lib/firmware/morse /lib/firmware/morse
+fi
+# Up to 0.2.2 halow-setup forced 25 MHz; the clock now comes from each board's overlay.
+if [ -f /etc/modprobe.d/morse.conf ]; then
+	sed -i 's/ spi_clock_speed=25000000$//; s/^# spi_clock_speed: 50 MHz gives cmd53 write errors on the tested boards\.$/# The SPI clock comes from the board'"'"'s overlay (spi-max-frequency); add spi_clock_speed=HZ to override./' /etc/modprobe.d/morse.conf
 fi
 
 # --- services ------------------------------------------------------------------------

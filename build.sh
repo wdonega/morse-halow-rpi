@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build morse-halow-rpi_<version>_<arch>.deb on Debian / Raspberry Pi OS trixie (arm64).
+# Build morse-halow-rpi_<version>_<arch>.deb on arm64 Debian bullseye, bookworm or trixie (or a derived image).
 # Build deps: build-essential pkg-config libnl-3-dev libnl-genl-3-dev libnl-route-3-dev
 #             libssl-dev libusb-1.0-0-dev device-tree-compiler dpkg-dev curl ca-certificates
 set -euo pipefail

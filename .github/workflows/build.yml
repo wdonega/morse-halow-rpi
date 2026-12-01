@@ -12,12 +12,31 @@ permissions:
 
 jobs:
   deb:
-    # Native arm64 runner; the Debian trixie container matches Raspberry Pi OS (trixie) libraries.
+    # Native arm64 runner; each Debian container matches the libraries of the images built on it:
+    # trixie = Raspberry Pi OS / Orange Pi trixie, bookworm = older Raspberry Pi OS / Armbian,
+    # bullseye = vendor images such as Radxa's Debian 11.
     runs-on: ubuntu-24.04-arm
-    container: debian:trixie
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: trixie
+            suffix: ""
+            stable: morse-halow-rpi_arm64.deb
+          - distro: bookworm
+            suffix: "~deb12"
+            stable: morse-halow-rpi_bookworm_arm64.deb
+          - distro: bullseye
+            suffix: "~deb11"
+            stable: morse-halow-rpi_bullseye_arm64.deb
+    container: debian:${{ matrix.distro }}
     steps:
       - name: Build dependencies
         run: |
+          # bullseye security updates moved to archive.debian.org
+          if [ "${{ matrix.distro }}" = bullseye ]; then
+            sed -i 's|deb.debian.org/debian-security|archive.debian.org/debian-security|' /etc/apt/sources.list
+          fi
           apt-get update
           apt-get install -y --no-install-recommends build-essential pkg-config \
             libnl-3-dev libnl-genl-3-dev libnl-route-3-dev libssl-dev libusb-1.0-0-dev \
@@ -25,19 +44,27 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build package
         run: |
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
-          ./build.sh
-          # Stable name for https://github.com/<repo>/releases/latest/download/morse-halow-rpi_arm64.deb
-          cp dist/morse-halow-rpi_*_arm64.deb dist/morse-halow-rpi_arm64.deb
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then V="${GITHUB_REF_NAME#v}"; else V=$(. ./versions.env && echo "$PKG_VERSION"); fi
+          VERSION="$V${{ matrix.suffix }}" ./build.sh
+          # Stable name for https://github.com/<repo>/releases/latest/download/<name>
+          cp dist/morse-halow-rpi_*_arm64.deb "dist/${{ matrix.stable }}"
       - name: Package info
-        run: dpkg-deb --info dist/morse-halow-rpi_*_arm64.deb && dpkg-deb --contents dist/morse-halow-rpi_*_arm64.deb | awk '{print $6}' | head -60
+        run: dpkg-deb --info dist/morse-halow-rpi_[0-9]*_arm64.deb && dpkg-deb --contents dist/morse-halow-rpi_[0-9]*_arm64.deb | awk '{print $6}' | head -60
       - uses: actions/upload-artifact@v4
         with:
-          name: deb
+          name: deb-${{ matrix.distro }}
           path: dist/*.deb
-      - name: Release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: deb
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
         with:
           files: dist/*.deb
           generate_release_notes: true

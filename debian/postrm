@@ -15,6 +15,13 @@ remove|purge)
 		sed -i -e '/^user_overlays=/{s/\bmorse-mm6108-spi\b//;s/  */ /g;s/= /=/;s/ $//}' -e '/^user_overlays=$/d' "$ENV"
 		rm -f /boot/overlay-user/morse-mm6108-spi.dtbo
 	done
+	if [ -L /lib/firmware/morse ] && [ "$(readlink /lib/firmware/morse)" = /usr/lib/firmware/morse ]; then
+		rm -f /lib/firmware/morse
+	fi
+	if [ -f /boot/dtbo/morse-mm6108-spi.dtbo ]; then
+		rm -f /boot/dtbo/morse-mm6108-spi.dtbo
+		u-boot-update >/dev/null 2>&1 || true
+	fi
 	systemctl daemon-reload >/dev/null 2>&1 || true
 	;;
 esac

@@ -67,8 +67,8 @@ cmd_board() {
 	cat > /etc/modprobe.d/morse.conf <<CONF
 # Written by: halow-setup board $b $country
 # ignore_user_regdom: keep this country even if the host sets another regdom (e.g. for onboard Wi-Fi).
-# spi_clock_speed: 50 MHz gives cmd53 write errors on the tested boards.
-options morse bcf=$bcf country=$country ignore_user_regdom=1 spi_clock_speed=25000000
+# The SPI clock comes from the board's overlay (spi-max-frequency); add spi_clock_speed=HZ to override.
+options morse bcf=$bcf country=$country ignore_user_regdom=1
 CONF
 	set_conf BOARD "$b"; set_conf COUNTRY "$country"
 	echo "Board: $b, BCF: $bcf, country: $country."
