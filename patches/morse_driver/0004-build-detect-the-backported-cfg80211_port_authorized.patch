@@ -1,0 +1,54 @@
+From b38c504e7c85a945c704743ae124f4ee5f1dac1a Mon Sep 17 00:00:00 2001
+From: William Donega <29786432+wdonega@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 10:12:47 -0300
+Subject: [PATCH] build: detect the backported cfg80211_port_authorized()
+ signature
+
+Some vendor kernels backport the Linux 6.2 cfg80211_port_authorized()
+signature (td_bitmap, td_bitmap_len) to 6.1 without CONFIG_ANDROID, for
+example FriendlyElec's Rockchip 6.1.141 kernel for the CM3588. The
+version check then picks the old three-argument call and the build fails:
+
+  wiphy.c: error: too few arguments to function 'cfg80211_port_authorized'
+
+Look for td_bitmap in the kernel's cfg80211.h and use the new call when
+it is there.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Makefile | 4 ++++
+ wiphy.c  | 3 ++-
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/Makefile b/Makefile
+index 737ca6e..9e4a679 100644
+--- a/Makefile
++++ b/Makefile
+@@ -20,6 +20,10 @@ ccflags-y += -Wno-stringop-truncation -Wmaybe-uninitialized -Wno-missing-attribu
+ endif
+ ccflags-y += "-DMORSE_VERSION=$(MORSE_VERSION)"
+ ccflags-y += -I$(KERNEL_SRC)
++# Some vendor 6.1 kernels (e.g. Rockchip's) backport the 6.2 cfg80211_port_authorized() signature.
++ifneq ($(shell grep -s td_bitmap $(srctree)/include/net/cfg80211.h),)
++ccflags-y += -DMORSE_CFG80211_PORT_AUTH_TD_BITMAP
++endif
+ ccflags-$(CONFIG_MORSE_SDIO) += "-DCONFIG_MORSE_SDIO"
+ ccflags-$(CONFIG_MORSE_SPI) += "-DCONFIG_MORSE_SPI"
+ ccflags-$(CONFIG_MORSE_USB) += "-DCONFIG_MORSE_USB"
+diff --git a/wiphy.c b/wiphy.c
+index d022584..14df359 100644
+--- a/wiphy.c
++++ b/wiphy.c
+@@ -1662,7 +1662,8 @@ static void morse_wiphy_connected_work(struct work_struct *work)
+ 
+ 	/* TODO: this should only be called if we connected with SAE (or OWE?) */
+ #if (KERNEL_VERSION(6, 2, 0) <= MAC80211_VERSION_CODE) || \
+-	(defined(CONFIG_ANDROID) && (KERNEL_VERSION(6, 1, 25) <= LINUX_VERSION_CODE))
++	(defined(CONFIG_ANDROID) && (KERNEL_VERSION(6, 1, 25) <= LINUX_VERSION_CODE)) || \
++	defined(MORSE_CFG80211_PORT_AUTH_TD_BITMAP)
+ 	cfg80211_port_authorized(ndev, bssid, NULL, 0, GFP_KERNEL);
+ #elif KERNEL_VERSION(4, 15, 0) <= MAC80211_VERSION_CODE
+ 	cfg80211_port_authorized(ndev, bssid, GFP_KERNEL);
+-- 
+2.54.0
+

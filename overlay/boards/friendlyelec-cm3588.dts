@@ -1,0 +1,29 @@
+// Morse Micro MM6108 HaLow HAT on the FriendlyElec CM3588 NAS Kit (RK3588) 40-pin header.
+// The header has the Raspberry Pi pinout but is turned around: the HAT faces out, over the board edge.
+// SPI0 (M2) on 19/21/23 (GPIO1_B2/B1/B3), CS0 pin 24 (GPIO1_B4, hardware),
+// reset pin 29 (GPIO3_B5), SPI IRQ pin 22 (GPIO1_B5, active low).
+// FriendlyElec's boot loader reads the device tree from the "resource" partition and loads no
+// overlays, so the package installs this one as /lib/firmware/morse-mm6108-spi.dtbo and the
+// morse_dtoverlay module applies it at boot (compatible friendlyelec,cm3588).
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target = <&spi0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			mm6108: mm6108@0 {
+				compatible = "morse,mm610x-spi";
+				reg = <0>;
+				reset-gpios = <&gpio3 13 0>;	/* GPIO3_B5 */
+				spi-irq-gpios = <&gpio1 13 0>;	/* GPIO1_B5 */
+				spi-max-frequency = <25000000>;
+				status = "okay";
+			};
+		};
+	};
+};

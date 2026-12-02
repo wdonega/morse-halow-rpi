@@ -63,6 +63,7 @@ printf '[keyfile]\nunmanaged-devices=driver:morse_spi;driver:morse_sdio;driver:m
 # driver source for DKMS
 DSRC=$PKG/usr/src/morse-$DRIVER_VERSION
 cp -r "$SRC/morse_driver" "$DSRC"
+cp -r "$ROOT/dtoverlay" "$DSRC/dtoverlay"
 sed "s/@DRIVER_VERSION@/$DRIVER_VERSION/" "$ROOT/debian/dkms.conf" > "$DSRC/dkms.conf"
 
 # device tree overlay

@@ -10,7 +10,8 @@ such as the **Heltec HT-HC01P** and the **Seeed Studio Wio-WM6108 (WM1302 Pi HAT
 No custom image and no kernel rebuild: one `.deb` installs the patched driver (DKMS), firmware,
 device tree overlay and the S1G builds of `hostapd` / `wpa_supplicant`, and sets the Pi up as a
 HaLow **access point** or **station**. Tested on a Raspberry Pi 5 and a Raspberry Pi 400 with kernel 6.18,
-and on an **Orange Pi 4 Pro** and a **Radxa Cubie A7S** (both Allwinner A733) with their vendor kernels.
+on an **Orange Pi 4 Pro** and a **Radxa Cubie A7S** (both Allwinner A733) and on a **FriendlyElec CM3588**
+(Rockchip RK3588) with their vendor kernels.
 
 ## Install
 
@@ -27,7 +28,7 @@ Pick the `.deb` for the Debian release your image is based on (`cat /etc/debian_
 
 | Image | File |
 |---|---|
-| Debian 13 trixie (current Raspberry Pi OS, Orange Pi 1.1.x) | `morse-halow-rpi_arm64.deb` |
+| Debian 13 trixie (current Raspberry Pi OS, Orange Pi 1.1.x, FriendlyElec) | `morse-halow-rpi_arm64.deb` |
 | Debian 12 bookworm (older Raspberry Pi OS, Armbian) | `morse-halow-rpi_bookworm_arm64.deb` |
 | Debian 11 bullseye (Radxa Cubie images) | `morse-halow-rpi_bullseye_arm64.deb` |
 
@@ -56,6 +57,7 @@ Change anything later with `sudo dpkg-reconfigure morse-halow-rpi` or `halow-set
 | Raspberry Pi 400 | Raspberry Pi OS trixie, 6.18 `rpi-v8` | Seeed Wio-WM6108 on WM1302 Pi HAT | works, used as STA |
 | Orange Pi 4 Pro (Allwinner A733) | Orange Pi 1.1.0 trixie, vendor 6.6.98 `sun60iw2` | Heltec HT-HC01P V2 | works, used as STA |
 | Radxa Cubie A7S (Allwinner A733, 30-pin header) | Radxa Debian 11 bullseye, vendor 5.15.147 `a733` | Heltec HT-HC01P V2 | works, used as STA, SPI at 20 MHz |
+| FriendlyElec CM3588 NAS Kit (Rockchip RK3588) | FriendlyElec Debian 13 trixie, vendor 6.1.141 | Heltec HT-HC01P V2 | works, used as STA |
 
 Link tests: Pi 5 as AP, WPA3-SAE, small strip antennas 70 cm apart, signal -23 to -31 dBm, iperf3 TCP:
 
@@ -65,10 +67,11 @@ Link tests: Pi 5 as AP, WPA3-SAE, small strip antennas 70 cm apart, signal -23 t
 | **4 MHz (ch 40, 922 MHz), default** | Pi 400 | 8.6 / 8.7 | 5 ms |
 | 4 MHz (ch 40, 922 MHz) | Orange Pi 4 Pro | 10.0 / 10.0 | 4 ms |
 | 4 MHz (ch 40, 922 MHz) | Radxa Cubie A7S (SPI 20 MHz) | 7.3 / 7.1 | 4 ms |
+| 4 MHz (ch 40, 922 MHz) | FriendlyElec CM3588 | 8.4 / 9.0 | 4-12 ms |
 | 8 MHz (ch 44, 924 MHz) | Pi 400 | 7.0 / 7.1 | 3-7 ms |
 
 8 MHz is no faster than 4 MHz: the SPI bus is the limit, not the radio. The clock is set per board in its
-overlay: 25 MHz on the Raspberry Pi and Orange Pi (higher gives `cmd53_write` errors), 20 MHz on the Cubie A7S
+overlay: 25 MHz on the Raspberry Pi, Orange Pi and CM3588 (higher gives `cmd53_write` errors), 20 MHz on the Cubie A7S
 (25 MHz fails at probe).
 
 Install paths tested on both Pis: interactive install (debconf questions), unattended install from a
@@ -129,14 +132,27 @@ sudo sed -i 's|https://deb.debian.org/debian-security|http://archive.debian.org/
 sudo apt update
 ```
 
+## FriendlyElec CM3588 NAS Kit
+
+**The HAT goes on the other way round:** the header has the Raspberry Pi pinout but is turned 180 degrees,
+so the HAT faces out, over the edge of the board. Plugged in facing the board, the radio gets no power on
+the right pins and every read returns `0xffffffff` (`cmd53_read ... ret:-71`).
+
+FriendlyElec's boot loader takes the device tree from the eMMC `resource` partition and loads no overlays.
+The package leaves the boot partitions alone: it installs the overlay
+(`overlay/boards/friendlyelec-cm3588.dts`) as `/lib/firmware/morse-mm6108-spi.dtbo` and loads
+`morse_dtoverlay`, a small module built with the driver, from `/etc/modules-load.d/morse-halow-rpi.conf`;
+the module applies the overlay at boot. The kernel headers are installed in FriendlyElec's image.
+Its 6.1 kernel carries the 6.2 `cfg80211_port_authorized()` signature; patch 4 below handles it.
+
 ## Pins
 
-| Signal | Header pin | Raspberry Pi (BCM) | Orange Pi 4 Pro | Radxa Cubie A7S |
-|---|---|---|---|---|
-| SPI MOSI / MISO / SCLK | 19 / 21 / 23 | GPIO 10 / 9 / 11 | SPI3: PE2 / PE3 / PE1 | SPI1: PD12 / PD13 / PD11 |
-| CS | 24 | GPIO 8 (CE0, driven as GPIO) | PE12 (SPI3 CS0, hardware) | PD10 (SPI1 CS0, hardware) |
-| Reset | 29 | GPIO 5 | PD0 | PB2 |
-| SPI IRQ (active low) | 22 | GPIO 25 | PD23 | PL5 |
+| Signal | Header pin | Raspberry Pi (BCM) | Orange Pi 4 Pro | Radxa Cubie A7S | CM3588 |
+|---|---|---|---|---|---|
+| SPI MOSI / MISO / SCLK | 19 / 21 / 23 | GPIO 10 / 9 / 11 | SPI3: PE2 / PE3 / PE1 | SPI1: PD12 / PD13 / PD11 | SPI0 M2: GPIO1_B2 / B1 / B3 |
+| CS | 24 | GPIO 8 (CE0, driven as GPIO) | PE12 (SPI3 CS0, hardware) | PD10 (SPI1 CS0, hardware) | GPIO1_B4 (SPI0 CS0, hardware) |
+| Reset | 29 | GPIO 5 | PD0 | PB2 | GPIO3_B5 |
+| SPI IRQ (active low) | 22 | GPIO 25 | PD23 | PL5 | GPIO1_B5 |
 
 `power-gpios` (wake on GPIO3, busy on GPIO7) is not used: GPIO3 is I2C1 SCL and is often taken
 (e.g. by an Argon case fan). The driver then runs without hardware power save.
@@ -194,12 +210,16 @@ band; check your local rules before transmitting.
   ```
 - On Orange Pi / Armbian images: copies the board's overlay to `/boot/overlay-user/morse-mm6108-spi.dtbo`
   and adds it to `user_overlays=` (backup in `*Env.txt.bak-morse-halow`); removing the package removes both.
+- On Radxa images: copies the board's overlay to `/boot/dtbo` and runs `u-boot-update`.
+- On boards whose boot loader loads no overlays (FriendlyElec CM3588): copies the board's overlay to
+  `/lib/firmware/morse-mm6108-spi.dtbo` and writes `/etc/modules-load.d/morse-halow-rpi.conf`, which loads
+  `morse_dtoverlay` at boot; removing the package removes both.
 - Writes `/etc/modprobe.d/morse.conf` when you run `halow-setup board`.
 
 ## Driver patches
 
-The package applies three patches to Morse Micro's `morse_driver` (`patches/morse_driver/`).
-The first two are submitted upstream in [MorseMicro/morse_driver#21](https://github.com/MorseMicro/morse_driver/pull/21):
+The package applies four patches to Morse Micro's `morse_driver` (`patches/morse_driver/`).
+All four are submitted upstream in [MorseMicro/morse_driver#21](https://github.com/MorseMicro/morse_driver/pull/21):
 
 1. **GPIO chip select during init.** On kernels >= 6.4 `SPI_CS_HIGH` is ignored for GPIO chip selects, so
    the chip's SPI-mode training burst goes out with CS asserted. Every response then arrives two bits off
@@ -211,6 +231,9 @@ The first two are submitted upstream in [MorseMicro/morse_driver#21](https://git
 3. **CRC7 fallback.** Some vendor kernels (Orange Pi 4 Pro) are built without `CONFIG_CRC7`, and the module
    fails to link (`crc7_be` undefined). The patch builds the same table and function into the driver,
    only when the kernel lacks them.
+4. **Backported `cfg80211_port_authorized()`.** Some vendor 6.1 kernels (FriendlyElec's Rockchip kernel for the
+   CM3588) carry the 6.2 signature with `td_bitmap`, and the version check picks the old call (`too few
+   arguments`). The Makefile looks for `td_bitmap` in the kernel's `cfg80211.h` and uses the new call.
 
 ## Troubleshooting
 

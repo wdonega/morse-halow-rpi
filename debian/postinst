@@ -89,6 +89,15 @@ elif [ -d /boot/dtbo ] && command -v u-boot-update >/dev/null; then
 	else
 		no_board_overlay
 	fi
+elif dtbo=$(board_dtbo) && [ -n "$dtbo" ]; then
+	# Boot loader without overlays (FriendlyElec: device tree in the resource partition): the
+	# morse_dtoverlay module, built by DKMS above, applies the overlay at boot.
+	if ! cmp -s "$dtbo" /lib/firmware/morse-mm6108-spi.dtbo; then
+		install -m644 "$dtbo" /lib/firmware/morse-mm6108-spi.dtbo
+		touch /run/reboot-required 2>/dev/null || true
+		echo "morse-halow-rpi: HaLow overlay $(basename "$dtbo" .dtbo) installed; morse_dtoverlay applies it at boot. Reboot to load it."
+	fi
+	echo morse_dtoverlay > /etc/modules-load.d/morse-halow-rpi.conf
 else
 	echo "morse-halow-rpi: config.txt not found; add 'dtparam=spi=on' and 'dtoverlay=morse-mm6108-spi' by hand." >&2
 fi
