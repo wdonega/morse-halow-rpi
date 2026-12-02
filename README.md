@@ -191,7 +191,8 @@ setup. The password is not kept in the debconf database, only in `/etc/halow` (m
 
 The role survives reboots (`halow-ap.service` or `halow-sta.service`). Files live in `/etc/halow/`.
 The HaLow interface is found by driver, so its name (`wlan0`, `wlan1`, ...) does not matter, and
-NetworkManager is told to leave it alone (`driver:morse_spi`).
+NetworkManager is told to leave it alone (`driver:morse_spi` in `conf.d`, plus a udev rule setting
+`NM_UNMANAGED`, which holds even when another `conf.d` file sets `unmanaged-devices`).
 
 Stations follow the access point's channel and width. COUNTRY must exist in the board's BCF (default `US`).
 Only US channels 38, 40 and 44 (920-928 MHz) have been tested. In Brazil they fall inside the 915-928 MHz

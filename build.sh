@@ -59,6 +59,12 @@ install -m755 "$ROOT/scripts/halow-run" "$PKG/usr/libexec/$NAME/"
 install -m644 "$ROOT"/systemd/*.service "$PKG/usr/lib/systemd/system/"
 install -m644 "$ROOT/versions.env" "$PKG/usr/share/$NAME/"
 printf '[keyfile]\nunmanaged-devices=driver:morse_spi;driver:morse_sdio;driver:morse_usb\n' > "$PKG/etc/NetworkManager/conf.d/99-morse-halow.conf"
+# The keyfile setting is lost when a later conf.d file sets unmanaged-devices too (FriendlyElec's
+# 99-unmanaged-wlan1.conf); the udev property holds whatever the other files say.
+install -d "$PKG/usr/lib/udev/rules.d"
+printf '%s\n' '# HaLow interfaces are set up by halow-setup (hostapd_s1g / wpa_supplicant_s1g), not NetworkManager.' \
+	'SUBSYSTEM=="net", ACTION=="add|change", DRIVERS=="morse_spi|morse_sdio|morse_usb", ENV{NM_UNMANAGED}="1"' \
+	> "$PKG/usr/lib/udev/rules.d/80-morse-halow.rules"
 
 # driver source for DKMS
 DSRC=$PKG/usr/src/morse-$DRIVER_VERSION

@@ -114,6 +114,7 @@ fi
 
 # --- services ------------------------------------------------------------------------
 systemctl daemon-reload >/dev/null 2>&1 || true
+udevadm control --reload >/dev/null 2>&1 || true
 systemctl reload NetworkManager >/dev/null 2>&1 || true
 for s in halow-ap halow-sta; do
 	if systemctl is-enabled --quiet "$s" 2>/dev/null; then systemctl try-restart "$s" || true; fi
